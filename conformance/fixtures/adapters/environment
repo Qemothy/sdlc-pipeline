@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  capabilities) printf '%s\n' '{"capabilities":["provision","url","seed","wait-healthy","logs","teardown"]}' ;;
+  provision)
+    pr="${1:?}"; shift || true
+    jq -cn --argjson pr "$pr" '{url:"https://preview.example.test/pr/\($pr)"}' ;;
+  url)
+    pr="${1:?}"; shift || true
+    jq -cn --argjson pr "$pr" '{url:"https://preview.example.test/pr/\($pr)"}' ;;
+  seed|teardown) printf '%s\n' '{"ok":true}' ;;
+  wait-healthy) printf '%s\n' '{"env":"preview","healthy":true}' ;;
+  logs) echo "fixture logs" ;;
+  *) echo "environment fixture: unknown verb $cmd" >&2; exit 2 ;;
+esac

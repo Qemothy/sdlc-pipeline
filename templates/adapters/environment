@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Skeleton environment adapter. Copy to .agents/adapters/environment in your
+# repository and implement the contract in contracts/adapters.md.
+set -euo pipefail
+
+cmd="${1:-}"
+shift || true
+
+case "$cmd" in
+  capabilities)
+    printf '%s\n' '{"capabilities":[]}'
+    ;;
+  provision | url | seed | wait-healthy | logs | teardown)
+    echo "environment adapter skeleton: '$cmd' is not implemented yet" >&2
+    exit 2
+    ;;
+  *)
+    echo "environment adapter skeleton: unknown verb '$cmd'" >&2
+    exit 2
+    ;;
+esac

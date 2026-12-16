@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+# Verifies a run is actually ready to hand off: the branch, the head, every
+# gate and all three review reports agree with each other and with run.json.
+#
+# Usage: verify-handoff.sh <issue>
+set -euo pipefail
+
+issue="${1:?usage: verify-handoff.sh <issue>}"
+root="$(git rev-parse --show-toplevel)"
+# shellcheck source=../../../scripts/delta-classify.sh
+source "$root/.agents/pipeline/scripts/delta-classify.sh"
+source "$root/.agents/pipeline/scripts/lib.sh"
+dir="$root/.agent/$issue"
+run="$dir/run.json"
+gates="$dir/reports/gates.json"
+fail=0
+
+[ -f "$run" ] || {
+  echo "handoff: missing .agent/$issue/run.json" >&2
+  exit 1
+}
+[ -f "$gates" ] || {
+  echo "handoff: missing .agent/$issue/reports/gates.json" >&2
+  exit 1
+}
+
+# A ready status is a certification, not a label: only handoff.sh writes it.
+run_status="$(jq -r '.status // empty' "$run")"
+if [ "$run_status" = "ready" ] && [ -z "$(jq -r '.handoffAt // empty' "$run")" ]; then
+  echo "handoff: status is ready but no handoff record; run .agents/pipeline/scripts/handoff.sh $issue" >&2
+  fail=1
+fi
+
+# The ledger is the run index: every canonical stage must be present, and no
+# unknown stage may stand in for one that was skipped.
+required_stages='["intake","plan","implement","check","test","security","adversarial","ux","review","preview","smoke","pr"]'
+missing_stages="$(jq -r --argjson required "$required_stages" '$required - keys | .[]' "$gates")"
+if [ -n "$missing_stages" ]; then
+  printf 'handoff: missing gate stage(s):\n%s\n' "$missing_stages" >&2
+  fail=1
+fi
+unknown_stages="$(jq -r --argjson required "$required_stages" 'keys - $required | .[]' "$gates")"
+if [ -n "$unknown_stages" ]; then
+  printf 'handoff: unknown gate stage(s):\n%s\n' "$unknown_stages" >&2
+  fail=1
+fi
+
+# A passing gate names the report it certifies. Without it the ledger cannot
+# be traced back to evidence.
+unbacked="$(jq -r '
+  to_entries[]
+  | select(.value.status == "pass" and ((.value.artifacts // []) | length == 0))
+  | .key
+' "$gates")"
+if [ -n "$unbacked" ]; then
+  printf 'handoff: pass without an artifact:\n%s\n' "$unbacked" >&2
+  fail=1
+fi
+
+# The run clock and the gate clock must agree. A hand-typed start time that
+# lands after its own gates (or after the finish) is a corrupt record.
+started_epoch=""
+finished_epoch=""
+started_at="$(jq -r '.startedAt // empty' "$run")"
+finished_at="$(jq -r '.finishedAt // empty' "$run")"
+if [ -n "$started_at" ]; then
+  started_epoch="$(date -d "$started_at" +%s 2>/dev/null || true)"
+  if [ -z "$started_epoch" ]; then
+    echo "handoff: run.json startedAt '$started_at' is not a date" >&2
+    fail=1
+  fi
+fi
+if [ -n "$finished_at" ]; then
+  finished_epoch="$(date -d "$finished_at" +%s 2>/dev/null || true)"
+  if [ -z "$finished_epoch" ]; then
+    echo "handoff: run.json finishedAt '$finished_at' is not a date" >&2
+    fail=1
+  fi
+fi
+if [ -n "$started_epoch" ] && [ -n "$finished_epoch" ] && [ "$started_epoch" -gt "$finished_epoch" ]; then
+  echo "handoff: run.json startedAt ($started_at) is after finishedAt ($finished_at)" >&2
+  fail=1
+fi
+if [ -n "$started_epoch" ]; then
+  bad_clock="$(while IFS=$'\t' read -r key at; do
+    [ -n "$at" ] || continue
+    epoch="$(date -d "$at" +%s 2>/dev/null || true)"
+    [ -n "$epoch" ] || continue
+    if [ "$epoch" -lt "$started_epoch" ]; then
+      printf '%s: %s is before startedAt\n' "$key" "$at"
+    elif [ -n "$finished_epoch" ] && [ "$epoch" -gt "$finished_epoch" ]; then
+      printf '%s: %s is after finishedAt\n' "$key" "$at"
+    fi
+  done < <(jq -r 'to_entries[] | "\(.key)\t\(.value.at // "")"' "$gates"))"
+  if [ -n "$bad_clock" ]; then
+    printf 'handoff: gate clock disagrees with run.json:\n%s\n' "$bad_clock" >&2
+    fail=1
+  fi
+fi
+
+if [ ! -f "$dir/implement.md" ]; then
+  echo "handoff: missing .agent/$issue/implement.md (resume ledger and rulings)" >&2
+  fail=1
+fi
+
+# The PR body is the human's record. Its closure line is what closes the ticket
+# and what a reviewer reads; a body without it strands both.
+body="$dir/pr-body.md"
+if [ ! -f "$body" ]; then
+  echo "handoff: missing .agent/$issue/pr-body.md (the PR body the human merges)" >&2
+  fail=1
+elif ! closing_pattern="$(sdlc_manifest_get ".tickets.closingPattern" 'closes[[:space:]]+#{{issue}}([^0-9]|$)')" \
+  || ! grep -qiE "${closing_pattern//\{\{issue\}\}/$issue}" "$body"; then
+  echo "handoff: .agent/$issue/pr-body.md has no closing reference for ticket $issue (expected e.g. 'Closes #$issue'; see .tickets.closingPattern)" >&2
+  fail=1
+fi
+
+# A smoke report is a map to screenshots. A named file that does not exist is a
+# claim the orchestrator cannot show the human.
+missing_shots=""
+while IFS= read -r report; do
+  [ -n "$report" ] && [ -f "$report" ] || continue
+  while IFS= read -r ref; do
+    [ -n "$ref" ] || continue
+    [ -f "$dir/$ref" ] || missing_shots+="$report -> $ref"$'\n'
+  done < <(grep -oE 'evidence/[A-Za-z0-9._/-]+\.png' "$report" | sort -u || true)
+done <<< "$(jq -r '.smoke.artifacts[]? // empty' "$gates" 2>/dev/null || true)"
+if [ -n "$missing_shots" ]; then
+  printf 'handoff: smoke names screenshots that do not exist:\n%s\n' "$missing_shots" >&2
+  fail=1
+fi
+
+branch="$(git branch --show-current)"
+want_branch="$(jq -r '.branch // empty' "$run")"
+if [ -z "$want_branch" ]; then
+  echo "handoff: run.json has no branch" >&2
+  fail=1
+elif [ "$branch" != "$want_branch" ]; then
+  echo "handoff: on '$branch' but run.json says '$want_branch'" >&2
+  fail=1
+fi
+
+head="$(git rev-parse HEAD)"
+want_head="$(jq -r '.head // empty' "$run")"
+if [ -z "$want_head" ]; then
+  echo "handoff: run.json has no head (set it before verifying)" >&2
+  fail=1
+elif [ "$want_head" != "$head" ]; then
+  echo "handoff: run.json.head is ${want_head:0:7} but HEAD is ${head:0:7}" >&2
+  fail=1
+fi
+
+# Every gate is pass, or skip with a written reason.
+not_passed="$(jq -r '
+  to_entries[]
+  | select(.value.status != "pass" and (.value.status != "skip" or (.value.reason // "") == ""))
+  | "\(.key): \(.value.status)"
+' "$gates")"
+if [ -n "$not_passed" ]; then
+  printf 'handoff: gate not passed:\n%s\n' "$not_passed" >&2
+  fail=1
+fi
+
+# A pass stamped for another head is stale evidence unless the later delta is
+# docs/evidence-only (no re-run needed) or test-only (the affected test tier
+# must have a passing command recorded at the final head). Only the gates that
+# certify the final tree are compared; intake/plan/implement legitimately
+# predate the last commit.
+has_passing_test_evidence() {
+  local manifest="$dir/evidence/manifest.jsonl"
+  [ -f "$manifest" ] || return 1
+  jq -s -e --arg h "$head" '
+    map(select(
+      .head == $h
+      and ((.slug + " " + .command) | test("test|unit|integration|e2e|coverage|vitest|playwright"; "i"))
+    )) as $runs
+    | select(($runs | length) > 0 and ($runs[-1].exit == 0))
+  ' "$manifest" >/dev/null
+}
+
+final_gates='["check","test","security","adversarial","ux","review","preview","smoke"]'
+stale=""
+while IFS=$'\t' read -r key gate_head; do
+  [ -n "$key" ] || continue
+  gate_head="${gate_head:-$head}"
+  [ "$gate_head" = "$head" ] && continue
+  if ! git merge-base --is-ancestor "$gate_head" "$head" 2>/dev/null; then
+    stale+="$key: $gate_head (not an ancestor of ${head:0:7})"$'\n'
+    continue
+  fi
+  kind="$(delta_kind "$gate_head" "$head")"
+  case "$kind" in
+  docs-only) continue ;;
+  test-only)
+    if [ "$key" = "test" ] && ! has_passing_test_evidence; then
+      stale+="$key: $gate_head (test-only delta needs passing test evidence at ${head:0:7})"$'\n'
+    fi
+    ;;
+  *)
+    stale+="$key: $gate_head ($kind delta after the gate)"$'\n'
+    ;;
+  esac
+done < <(jq -r --argjson final "$final_gates" '
+  to_entries[]
+  | select(.key as $key | $final | index($key))
+  | select(.value.status == "pass")
+  | [.key, (.value.head // "")] | @tsv
+' "$gates")
+if [ -n "$stale" ]; then
+  printf 'handoff: gate stamped for another head:\n%s' "$stale" >&2
+  fail=1
+fi
+
+# The check stamp is the agent's word. The floor is re-run here, against the
+# base this ticket was built on, so a suppression, a deleted test or a lowered
+# bar cannot ride on an earlier green stamp.
+floor_base="$(jq -r '.head // empty' "$dir/predecessor.json" 2>/dev/null || true)"
+if [ -z "$floor_base" ]; then
+  floor_base="$(git merge-base "$(sdlc_base_ref)" "$head" 2>/dev/null || true)"
+fi
+if [ -z "$floor_base" ]; then
+  echo "handoff: cannot resolve a base for the floor scan ($(sdlc_base_ref))" >&2
+  fail=1
+elif ! bash "$root/.agents/pipeline/scripts/quality-scan.sh" "$floor_base"; then
+  echo "handoff: the floor scan found a bar-lowering change; fix it (there is no waiver)" >&2
+  fail=1
+fi
+
+if ! bash "$root/.agents/pipeline/scripts/verify-reviews.sh" "$issue" "$head"; then
+  fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+  exit 1
+fi
+
+echo "handoff: ready at ${head:0:7}"

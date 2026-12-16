@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Skeleton codehost adapter. Copy to .agents/adapters/codehost in your repository
+# and implement the contract in contracts/adapters.md.
+set -euo pipefail
+
+cmd="${1:-}"
+shift || true
+
+case "$cmd" in
+  capabilities)
+    printf '%s\n' '{"capabilities":[]}'
+    ;;
+  pr)
+    echo "codehost adapter skeleton: 'pr ${1:-}' is not implemented yet" >&2
+    exit 2
+    ;;
+  *)
+    echo "codehost adapter skeleton: unknown verb '$cmd'" >&2
+    exit 2
+    ;;
+esac

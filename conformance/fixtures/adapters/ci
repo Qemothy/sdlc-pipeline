@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  capabilities) printf '%s\n' '{"capabilities":["checks","trigger","rerun"]}' ;;
+  checks)
+    printf '%s\n' '{"checks":[{"name":"preview/deploy","state":"success"},{"name":"preview/seed","state":"success"},{"name":"preview/e2e","state":"success"}]}' ;;
+  trigger|rerun) printf '%s\n' '{"ok":true}' ;;
+  *) echo "ci fixture: unknown verb $cmd" >&2; exit 2 ;;
+esac

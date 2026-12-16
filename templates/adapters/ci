@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Skeleton CI adapter. Copy to .agents/adapters/ci in your repository and
+# implement the contract in contracts/adapters.md.
+set -euo pipefail
+
+cmd="${1:-}"
+shift || true
+
+case "$cmd" in
+  capabilities)
+    printf '%s\n' '{"capabilities":[]}'
+    ;;
+  checks | trigger | rerun)
+    echo "ci adapter skeleton: '$cmd' is not implemented yet" >&2
+    exit 2
+    ;;
+  *)
+    echo "ci adapter skeleton: unknown verb '$cmd'" >&2
+    exit 2
+    ;;
+esac

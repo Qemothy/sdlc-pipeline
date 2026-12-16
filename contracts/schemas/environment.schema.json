@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sdlc-pipeline/contracts/schemas/environment.schema.json",
+  "title": "Normalized preview environment",
+  "type": "object",
+  "required": ["url"],
+  "properties": {
+    "url": { "type": "string", "pattern": "^https?://" },
+    "health": { "type": "object" }
+  }
+}

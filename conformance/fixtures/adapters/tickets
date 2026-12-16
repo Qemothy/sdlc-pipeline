@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  capabilities) printf '%s\n' '{"capabilities":["view","comment","label","claim","close","list","dependencies"]}' ;;
+  view)
+    id="${1:?}"; shift || true
+    jq -cn --arg id "$id" '{id:$id,title:"Fixture ticket",body:"- AC1: fixture",state:"open",labels:["ready-for-agent"],assignees:[],comments:[],blocked_by:[]}' ;;
+  comment|label|claim|close) printf '%s\n' '{"ok":true}' ;;
+  list) printf '%s\n' '{"tickets":[]}' ;;
+  dependencies) printf '%s\n' '{"blocked_by":[],"blocks":[]}' ;;
+  *) echo "tickets fixture: unknown verb $cmd" >&2; exit 2 ;;
+esac

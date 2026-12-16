@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "profile": "web-app",
+  "baseBranch": "main",
+  "docs": {
+    "agents": "docs/agents",
+    "specs": ["docs"],
+    "glossary": "CONTEXT.md",
+    "adrs": "docs/adr"
+  },
+  "commands": {
+    "install": "bun install",
+    "typecheck": "bun run typecheck",
+    "lint": "bun run lint",
+    "lintChanged": "bun run lint",
+    "formatCheck": "bun run format:check",
+    "build": "bun run build",
+    "unit": "bun run test",
+    "integration": "bun run test:integration",
+    "e2e": "bun run test:e2e",
+    "e2eList": "bun run test:e2e -- --list",
+    "coverageChanged": "bun run coverage:changed",
+    "dependencyAudit": "bun run audit:deps",
+    "prePush": "bun run pre-push"
+  },
+  "gates": {
+    "ux": true,
+    "smoke": true,
+    "e2e": true,
+    "adversarial": true,
+    "coverage": true,
+    "reviewRounds": 5
+  },
+  "tickets": {
+    "readyLabel": "ready-for-agent",
+    "needsInfoLabel": "needs-info"
+  },
+  "environment": {
+    "checks": ["preview/deploy", "preview/seed", "preview/e2e"],
+    "docsOnlyCheck": "preview/docs-only"
+  },
+  "quality": {
+    "allowlistFile": "scripts/audit-allowlist.json",
+    "coverageScript": "scripts/coverage-changed.ts",
+    "protectedFiles": ["AGENTS.md", ".github/rulesets/main.json"]
+  },
+  "models": {
+    "orchestrator": "provider/model-a",
+    "planner": "provider/model-a",
+    "implementer": "provider/model-b",
+    "reviewers": {
+      "glm": "provider/model-c",
+      "haiku": "provider/model-d",
+      "qwen": "provider/model-e"
+    }
+  }
+}

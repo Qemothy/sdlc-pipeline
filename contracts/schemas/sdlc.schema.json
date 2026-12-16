@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sdlc-pipeline/contracts/schemas/sdlc.schema.json",
+  "title": "SDLC project manifest",
+  "type": "object",
+  "required": ["version", "profile", "docs", "commands", "gates", "models"],
+  "properties": {
+    "version": { "const": 1 },
+    "profile": { "const": "web-app" },
+    "baseBranch": { "type": "string", "minLength": 1, "default": "main" },
+    "docs": {
+      "type": "object",
+      "properties": {
+        "agents": { "type": "string", "default": "docs/agents" },
+        "specs": { "type": "array", "items": { "type": "string" } },
+        "glossary": { "type": "string" },
+        "adrs": { "type": "string" },
+        "prTemplate": { "type": "string" }
+      }
+    },
+    "commands": {
+      "type": "object",
+      "required": ["typecheck", "lint", "unit", "build"],
+      "additionalProperties": { "type": "string" }
+    },
+    "gates": {
+      "type": "object",
+      "properties": {
+        "ux": { "type": "boolean", "default": true },
+        "smoke": { "type": "boolean", "default": true },
+        "e2e": { "type": "boolean", "default": true },
+        "adversarial": { "type": "boolean", "default": true },
+        "coverage": { "type": "boolean", "default": true },
+        "reviewRounds": { "type": "integer", "minimum": 1, "maximum": 10, "default": 5 }
+      }
+    },
+    "tickets": {
+      "type": "object",
+      "properties": {
+        "readyLabel": { "type": "string", "default": "ready-for-agent" },
+        "needsInfoLabel": { "type": "string", "default": "needs-info" },
+        "closingPattern": { "type": "string", "default": "closes[[:space:]]+#{{issue}}([^0-9]|$)" }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "properties": {
+        "checks": { "type": "array", "items": { "type": "string" } },
+        "docsOnlyCheck": { "type": "string" },
+        "urlPattern": { "type": "string" }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "properties": {
+        "allowlistFile": { "type": "string" },
+        "coverageScript": { "type": "string" },
+        "protectedFiles": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "models": {
+      "type": "object",
+      "required": ["orchestrator", "implementer", "reviewers"],
+      "properties": {
+        "orchestrator": { "type": "string", "minLength": 1 },
+        "planner": { "type": "string", "minLength": 1 },
+        "implementer": { "type": "string", "minLength": 1 },
+        "reviewers": {
+          "type": "object",
+          "required": ["glm", "haiku", "qwen"],
+          "properties": {
+            "glm": { "type": "string", "minLength": 1 },
+            "haiku": { "type": "string", "minLength": 1 },
+            "qwen": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "adapters": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    }
+  }
+}

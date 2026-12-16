@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Skeleton tickets adapter. Copy to .agents/adapters/tickets in your repository
+# and implement the contract in contracts/adapters.md. Every verb below must
+# print the contracted JSON/exit code; the pipeline never falls back to a stub.
+set -euo pipefail
+
+cmd="${1:-}"
+shift || true
+
+case "$cmd" in
+  capabilities)
+    printf '%s\n' '{"capabilities":[]}'
+    ;;
+  view | comment | label | claim | close | list | create | dependencies)
+    echo "tickets adapter skeleton: '$cmd' is not implemented yet" >&2
+    exit 2
+    ;;
+  *)
+    echo "tickets adapter skeleton: unknown verb '$cmd'" >&2
+    exit 2
+    ;;
+esac

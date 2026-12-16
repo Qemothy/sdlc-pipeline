@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sdlc-pipeline/contracts/schemas/ticket.schema.json",
+  "title": "Normalized ticket",
+  "type": "object",
+  "required": ["id", "title", "body", "state", "labels", "assignees", "comments"],
+  "properties": {
+    "id": { "type": ["string", "number"] },
+    "title": { "type": "string" },
+    "body": { "type": "string" },
+    "state": { "enum": ["open", "closed"] },
+    "labels": { "type": "array", "items": { "type": "string" } },
+    "assignees": { "type": "array", "items": { "type": "string" } },
+    "comments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["author", "body"],
+        "properties": {
+          "author": { "type": "string" },
+          "body": { "type": "string" }
+        }
+      }
+    },
+    "blocked_by": { "type": "array", "items": { "type": ["string", "number"] } }
+  }
+}

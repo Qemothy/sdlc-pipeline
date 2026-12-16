@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Stops one ticket run for good: interrupt the session, stop the whole process
+# tree, prove it is dead, then record `aborted`. Keeps the worktree, branch,
+# logs and partial artifacts; opens no PR and deletes nothing.
+#
+# A run is `setsid`-detached, so `kill -- -<pid>` misses it: walk the tree.
+#
+# Usage: abort-run.sh <issue> "<reason>"
+set -euo pipefail
+
+usage() {
+  sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+  exit 2
+}
+
+issue="${1:-}"
+reason="${2:-aborted by the orchestrator}"
+case "$issue" in
+  '' | */* | *' '*) usage ;;
+esac
+
+root="$(git rev-parse --show-toplevel)"
+dir="$root/.agent/$issue"
+run="$dir/run.json"
+[ -f "$run" ] || {
+  echo "abort: missing .agent/$issue/run.json" >&2
+  exit 1
+}
+
+if [ "$(jq -r '.status // empty' "$run")" = "ready" ]; then
+  echo "abort: #$issue verifies ready; the PR belongs to the human" >&2
+  exit 1
+fi
+
+sid="$(cat "$dir/session-id" 2>/dev/null || true)"
+pid="$(cat "$dir/pid" 2>/dev/null || true)"
+
+alive() {
+  local p
+  for p in "$@"; do
+    [ -n "$p" ] || continue
+    kill -0 "$p" 2>/dev/null && return 0
+  done
+  return 1
+}
+
+# Every descendant of the detached root, breadth first.
+descendants() {
+  local depth="$1" frontier=("$root_pid") next=() p c
+  while [ ${#frontier[@]} -gt 0 ] && [ "$depth" -gt 0 ]; do
+    next=()
+    for p in "${frontier[@]}"; do
+      while IFS= read -r c; do
+        [ -n "$c" ] && next+=("$c")
+      done < <(pgrep -P "$p" 2>/dev/null || true)
+    done
+    if [ ${#next[@]} -gt 0 ]; then
+      printf '%s\n' "${next[@]}"
+    fi
+    frontier=("${next[@]}")
+    depth=$((depth - 1))
+  done
+}
+
+root_pid=""
+if [ -n "$pid" ]; then
+  if ps -o args= -p "$pid" 2>/dev/null | grep -q 'opencode'; then
+    root_pid="$pid"
+  else
+    echo "abort: pid $pid is gone or no longer opencode; relying on the session" >&2
+  fi
+fi
+
+pids=()
+if [ -n "$root_pid" ]; then
+  pids+=("$root_pid")
+  while IFS= read -r child; do
+    [ -n "$child" ] && pids+=("$child")
+  done < <(descendants 20)
+fi
+
+# Graceful first: the documented way to stop a session.
+if [ -n "$sid" ] && command -v opencode >/dev/null 2>&1; then
+  opencode api POST "/api/session/$sid/interrupt" >/dev/null 2>&1 || true
+  for _ in $(seq 1 10); do alive "${pids[@]}" || break; sleep 1; done
+fi
+
+if [ ${#pids[@]} -gt 0 ] && alive "${pids[@]}"; then
+  kill -TERM "${pids[@]}" 2>/dev/null || true
+  for _ in $(seq 1 15); do alive "${pids[@]}" || break; sleep 1; done
+fi
+
+if [ ${#pids[@]} -gt 0 ] && alive "${pids[@]}"; then
+  kill -KILL "${pids[@]}" 2>/dev/null || true
+  for _ in $(seq 1 5); do alive "${pids[@]}" || break; sleep 1; done
+fi
+
+if alive "${pids[@]}"; then
+  echo "abort: #$issue still alive after SIGKILL: ${pids[*]}" >&2
+  echo "abort: not recording aborted; the run would keep writing evidence" >&2
+  exit 1
+fi
+
+at="$(date -Iseconds)"
+tmp="$(mktemp)"
+jq --arg reason "$reason" --arg at "$at" \
+  '.status = "aborted" | .abortReason = $reason | .abortedAt = $at' \
+  "$run" > "$tmp"
+mv "$tmp" "$run"
+
+echo "abort: #$issue aborted at $at"

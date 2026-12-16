@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sdlc-pipeline/contracts/schemas/pr.schema.json",
+  "title": "Normalized pull request",
+  "type": "object",
+  "required": ["number", "state", "draft", "base", "head", "mergeable", "url"],
+  "properties": {
+    "number": { "type": "integer", "minimum": 1 },
+    "state": { "enum": ["open", "closed", "merged"] },
+    "draft": { "type": "boolean" },
+    "base": { "type": "string" },
+    "head": { "type": "string" },
+    "mergeable": { "enum": ["mergeable", "conflicting", "unknown"] },
+    "url": { "type": "string" }
+  }
+}

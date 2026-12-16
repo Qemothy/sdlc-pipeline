@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  capabilities) printf '%s\n' '{"capabilities":["pr.view","pr.create","pr.edit","pr.ready","pr.retarget","pr.close"]}' ;;
+  pr)
+    sub="${1:-}"; shift || true
+    case "$sub" in
+      view)
+        n="${1:?}"; shift || true
+        jq -cn --argjson n "$n" '{number:$n,state:"open",draft:true,base:"main",head:"sdlc/fixture",mergeable:"mergeable",url:"https://forge.example.test/pr/\($n)"}' ;;
+      create) printf '%s\n' '{"number":7,"url":"https://forge.example.test/pr/7"}' ;;
+      edit|ready|retarget|close) printf '%s\n' '{"ok":true}' ;;
+      *) echo "codehost fixture: unknown pr verb $sub" >&2; exit 2 ;;
+    esac ;;
+  *) echo "codehost fixture: unknown verb $cmd" >&2; exit 2 ;;
+esac

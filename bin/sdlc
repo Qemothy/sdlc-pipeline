@@ -1,0 +1,328 @@
+#!/usr/bin/env bash
+# sdlc — pipeline dispatcher and contract surface.
+#
+# Pipeline-owned commands (doctor, config, render-agents, adapter test) are
+# implemented here. Capability commands (tickets, codehost, ci, environment)
+# resolve to a consumer-owned executable under .agents/adapters/<capability>
+# (or .adapters.<capability> in .agents/sdlc.json). There is no hidden default.
+set -euo pipefail
+
+self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+pipeline_dir="$(cd "$self_dir/.." && pwd)"
+root="${SDLC_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+manifest="$root/.agents/sdlc.json"
+
+die() {
+  echo "sdlc: $*" >&2
+  exit 2
+}
+
+usage() {
+  cat <<'EOF'
+Usage:
+  sdlc version
+  sdlc doctor
+  sdlc config get <jq-path> [default]
+  sdlc render-agents [--check]
+  sdlc adapter test [capability]
+  sdlc tickets <verb> ...       (dispatches to tickets adapter)
+  sdlc codehost <verb> ...      (dispatches to codehost adapter)
+  sdlc ci <verb> ...            (dispatches to ci adapter)
+  sdlc environment <verb> ...   (dispatches to environment adapter)
+
+Environment:
+  SDLC_ROOT   repository root override (default: git toplevel of cwd)
+EOF
+}
+
+require_jq() {
+  command -v jq >/dev/null 2>&1 || die "jq is required"
+}
+
+manifest_field() {
+  local path="$1"
+  local default="${2:-}"
+  [ -f "$manifest" ] || return 0
+  jq -r --arg p "$path" --arg d "$default" '
+    ($p | ltrimstr(".") | split(".") | map(if test("^[0-9]+$") then tonumber else . end)) as $path
+    | (try getpath($path) catch null) as $v
+    | if $v == null then $d
+      elif ($v | type) == "boolean" or ($v | type) == "number" then ($v | tostring)
+      elif ($v | type) == "string" then $v
+      else ($v | tojson) end
+  ' "$manifest" 2>/dev/null || true
+}
+
+adapter_path() {
+  local capability="$1"
+  local configured="$root/.agents/adapters/$capability"
+  if [ -f "$manifest" ]; then
+    configured="$(jq -r --arg cap "$capability" '.adapters[$cap] // empty' "$manifest" 2>/dev/null || true)"
+    if [ -n "$configured" ]; then
+      case "$configured" in
+        /*) ;;
+        *) configured="$root/$configured" ;;
+      esac
+    else
+      configured="$root/.agents/adapters/$capability"
+    fi
+  fi
+  printf '%s\n' "$configured"
+}
+
+resolve_adapter() {
+  local capability="$1"
+  local path
+  path="$(adapter_path "$capability")"
+  if [ ! -f "$path" ]; then
+    die "missing $capability adapter at $path — implement the contract in contracts/adapters.md (or bind .adapters.$capability in .agents/sdlc.json)"
+  fi
+  if [ ! -x "$path" ]; then
+    die "$capability adapter at $path is not executable — chmod +x it"
+  fi
+  printf '%s\n' "$path"
+}
+
+role_model() {
+  local role="$1"
+  case "$role" in
+    orchestrator) manifest_field ".models.orchestrator" ;;
+    planner)
+      local model
+      model="$(manifest_field ".models.planner" "")"
+      if [ -z "$model" ]; then
+        model="$(manifest_field ".models.orchestrator" "")"
+      fi
+      printf '%s\n' "$model"
+      ;;
+    implementer) manifest_field ".models.implementer" ;;
+    reviewer-*)
+      local family="${role#reviewer-}"
+      manifest_field ".models.reviewers.$family" ""
+      ;;
+    *) die "unknown pipeline role in agent template: $role" ;;
+  esac
+}
+
+render_agents() {
+  local check=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --check) check=1 ;;
+      *) die "render-agents: unexpected argument '$1'" ;;
+    esac
+    shift
+  done
+  [ -f "$manifest" ] || die "missing .agents/sdlc.json — the manifest is required to render agents"
+  local templates_dir="$pipeline_dir/agents"
+  local dest="$root/.opencode/agents"
+  local drifted=0
+
+  for tpl in "$templates_dir"/*.md; do
+    [ -f "$tpl" ] || continue
+    local name role model out tmp
+    name="$(basename "$tpl")"
+    role="${name%.md}"
+    model="$(role_model "$role")"
+    if [ -z "$model" ] || [ "$model" = "null" ]; then
+      die "manifest has no model for role '$role'"
+    fi
+    tmp="$(mktemp)"
+    MODEL="$model" awk '{ gsub(/\{\{MODEL\}\}/, ENVIRON["MODEL"]); print }' "$tpl" > "$tmp"
+    out="$dest/$name"
+    if [ "$check" -eq 1 ]; then
+      if [ ! -f "$out" ]; then
+        echo "drift: missing $out (run: .agents/pipeline/bin/sdlc render-agents)" >&2
+        drifted=1
+      elif ! cmp -s "$tmp" "$out"; then
+        echo "drift: $out differs from pipeline template $name (run: .agents/pipeline/bin/sdlc render-agents)" >&2
+        drifted=1
+      fi
+      rm -f "$tmp"
+    else
+      mkdir -p "$dest"
+      mv "$tmp" "$out"
+      echo "rendered .opencode/agents/$name"
+    fi
+  done
+
+  if [ "$check" -eq 1 ] && [ "$drifted" -ne 0 ]; then
+    return 1
+  fi
+  return 0
+}
+
+check_adapters() {
+  require_jq
+  local only="${1:-}"
+  local failed=0
+  declare -A required=(
+    [tickets]="view comment label"
+    [codehost]="pr.view pr.create pr.edit pr.ready pr.retarget"
+    [ci]="checks trigger"
+    [environment]="provision url seed wait-healthy logs teardown"
+  )
+  local order=(tickets codehost ci environment)
+  for cap in "${order[@]}"; do
+    if [ -n "$only" ] && [ "$cap" != "$only" ]; then
+      continue
+    fi
+    local path
+    if ! path="$(resolve_adapter "$cap" 2>/dev/null)"; then
+      echo "adapter: $cap — missing executable at $(adapter_path "$cap")" >&2
+      failed=1
+      continue
+    fi
+    local caps err
+    err="$(mktemp)"
+    if ! caps="$("$path" capabilities --json 2>"$err")"; then
+      echo "adapter: $cap — capabilities --json failed: $(tr '\n' ' ' < "$err")" >&2
+      rm -f "$err"
+      failed=1
+      continue
+    fi
+    rm -f "$err"
+    if ! printf '%s' "$caps" | jq -e '.capabilities | type == "array"' >/dev/null 2>&1; then
+      echo "adapter: $cap — capabilities must print {\"capabilities\":[...]}, got: $caps" >&2
+      failed=1
+      continue
+    fi
+    local missing="" verb
+    for verb in ${required[$cap]}; do
+      if ! printf '%s' "$caps" | jq -e --arg v "$verb" '.capabilities | index($v) != null' >/dev/null 2>&1; then
+        missing+="$verb "
+      fi
+    done
+    if [ -n "$missing" ]; then
+      echo "adapter: $cap — missing required capabilities: ${missing% }" >&2
+      failed=1
+      continue
+    fi
+    echo "adapter: $cap -> $path (ok)"
+  done
+  return "$failed"
+}
+
+doctor() {
+  require_jq
+  command -v git >/dev/null 2>&1 || die "git is required"
+  [ -f "$manifest" ] || die "missing .agents/sdlc.json"
+  jq empty "$manifest" 2>/dev/null || die ".agents/sdlc.json is not valid JSON"
+  local failed=0
+
+  if ! jq -e '
+    .version == 1
+    and (.profile | type == "string" and length > 0)
+    and (.docs | type == "object")
+    and (.commands | type == "object")
+    and (.gates | type == "object")
+    and ((.commands.typecheck // "") | length > 0)
+    and ((.commands.lint // "") | length > 0)
+    and ((.commands.unit // "") | length > 0)
+    and ((.commands.build // "") | length > 0)
+    and ((.models.orchestrator // "") | length > 0)
+    and ((.models.implementer // "") | length > 0)
+    and ((.models.reviewers.glm // "") | length > 0)
+    and ((.models.reviewers.haiku // "") | length > 0)
+    and ((.models.reviewers.qwen // "") | length > 0)
+  ' "$manifest" >/dev/null 2>&1; then
+    echo "doctor: manifest missing required fields (version=1, profile, docs, commands {typecheck,lint,unit,build}, gates, models)" >&2
+    failed=1
+  fi
+
+  local planner_model
+  planner_model="$(manifest_field ".models.planner" "")"
+  if [ -z "$planner_model" ]; then
+    echo "doctor: .models.planner is unset; falling back to orchestrator model" >&2
+  fi
+
+  local implementer
+  implementer="$(manifest_field ".models.implementer" "")"
+  local family rmodel
+  for family in glm haiku qwen; do
+    rmodel="$(manifest_field ".models.reviewers.$family" "")"
+    if [ -n "$implementer" ] && [ "$rmodel" = "$implementer" ]; then
+      echo "doctor: reviewer '$family' uses the implementer model ($implementer); reviewers must be a different model family" >&2
+      failed=1
+    fi
+  done
+
+  local docs_dir
+  docs_dir="$(manifest_field ".docs.agents" "docs/agents")"
+  local tpl base local_doc
+  for tpl in "$pipeline_dir"/templates/docs/agents/*.md; do
+    [ -f "$tpl" ] || continue
+    base="$(basename "$tpl")"
+    local_doc="$root/$docs_dir/$base"
+    if [ -f "$local_doc" ]; then
+      echo "docs: $docs_dir/$base (override)"
+    else
+      echo "docs: $docs_dir/$base (default: .agents/pipeline/templates/docs/agents/$base)"
+    fi
+  done
+
+  if ! check_adapters; then
+    failed=1
+  fi
+
+  if ! render_agents --check; then
+    failed=1
+  fi
+
+  if [ "$failed" -ne 0 ]; then
+    echo "doctor: failed" >&2
+    exit 1
+  fi
+  echo "doctor: ok"
+}
+
+cmd="${1:-help}"
+shift || true
+
+case "$cmd" in
+  version)
+    echo "sdlc-pipeline 0.1.0"
+    ;;
+  help | -h | --help)
+    usage
+    ;;
+  config)
+    require_jq
+    [ "${1:-}" = "get" ] || die "usage: sdlc config get <jq-path> [default]"
+    path="${2:-}"
+    [ -n "$path" ] || die "usage: sdlc config get <jq-path> [default]"
+    default="${3:-}"
+    [ -f "$manifest" ] || die "missing .agents/sdlc.json"
+    manifest_field "$path" "$default"
+    ;;
+  render-agents)
+    render_agents "$@"
+    ;;
+  doctor)
+    doctor
+    ;;
+  adapter)
+    sub="${1:-test}"
+    shift || true
+    case "$sub" in
+      test)
+        [ -f "$manifest" ] || die "missing .agents/sdlc.json"
+        check_adapters "${1:-}"
+        ;;
+      *)
+        die "adapter: unknown subcommand '$sub' (expected test)"
+        ;;
+    esac
+    ;;
+  tickets | codehost | ci | environment)
+    cap="$cmd"
+    adapter="$(resolve_adapter "$cap")"
+    export SDLC_ROOT="$root"
+    export SDLC_MANIFEST="$manifest"
+    export SDLC_PIPELINE_DIR="$pipeline_dir"
+    exec "$adapter" "$@"
+    ;;
+  *)
+    die "unknown command '$cmd' (try: sdlc help)"
+    ;;
+esac

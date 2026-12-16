@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sdlc-pipeline/contracts/schemas/checks.schema.json",
+  "title": "Normalized CI checks",
+  "type": "object",
+  "required": ["checks"],
+  "properties": {
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "state"],
+        "properties": {
+          "name": { "type": "string" },
+          "state": {
+            "enum": ["success", "pending", "failure", "skipped", "neutral", "cancelled", "error", "unknown"]
+          },
+          "link": { "type": "string" }
+        }
+      }
+    }
+  }
+}

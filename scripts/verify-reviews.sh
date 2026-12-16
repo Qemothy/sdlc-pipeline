@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# Verifies the review gate: one report per family, all three certifying the
+# same reviewed head and the same round, and any later commit in the delta
+# touching no source code (docs, evidence, tests, and test config are allowed).
+# A round carried across a clean rebase records its new head as rebasedTo.
+#
+# Usage: verify-reviews.sh <issue> <head>
+set -euo pipefail
+
+issue="${1:?usage: verify-reviews.sh <issue> <head>}"
+head="${2:?usage: verify-reviews.sh <issue> <head>}"
+
+root="$(git rev-parse --show-toplevel)"
+# shellcheck source=../../scripts/delta-classify.sh
+source "$root/.agents/pipeline/scripts/delta-classify.sh"
+source "$root/.agents/pipeline/scripts/lib.sh"
+base_dir="$root/.agent/$issue"
+dir="$base_dir/reports"
+ledger="$base_dir/reviews.json"
+fail=0
+heads=()
+
+if [ ! -f "$ledger" ]; then
+  echo "review-gate: missing .agent/$issue/reviews.json" >&2
+  echo "review-gate: run .agents/pipeline/scripts/review-round.sh start $issue <head> before dispatching reviewers" >&2
+  exit 1
+fi
+
+round_json="$(jq -c '[.rounds[]] | last // empty' "$ledger")"
+if [ -z "$round_json" ]; then
+  echo "review-gate: no review round recorded; run review-round.sh start $issue <head>" >&2
+  exit 1
+fi
+
+round="$(jq -r '.round' <<< "$round_json")"
+round_status="$(jq -r '.status' <<< "$round_json")"
+reviewed="$(jq -r '.head' <<< "$round_json")"
+reviewed_short="${reviewed:0:7}"
+
+case "$round_status" in
+open | pass) ;;
+superseded)
+  echo "review-gate: round $round at $reviewed_short was superseded by a later round" >&2
+  exit 1
+  ;;
+*)
+  echo "review-gate: round $round at $reviewed_short is $round_status, not pass" >&2
+  exit 1
+  ;;
+esac
+
+for family in glm haiku qwen; do
+  report_rel="$(jq -r --arg family "$family" '.reports[$family] // empty' <<< "$round_json")"
+  if [ -z "$report_rel" ]; then
+    echo "review-gate: round $round has no report path for $family" >&2
+    fail=1
+    continue
+  fi
+  report="$base_dir/$report_rel"
+  if [ ! -f "$report" ]; then
+    echo "review-gate: missing .agent/$issue/$report_rel" >&2
+    fail=1
+    continue
+  fi
+
+  reported_round="$(grep -m1 -E '^\*\*Round:\*\*' "$report" || true)"
+  reported_round="${reported_round#\*\*Round:\*\*}"
+  reported_round="${reported_round//\`/}"
+  read -r reported_round _ <<< "$reported_round"
+  if [ "$reported_round" != "$round" ]; then
+    echo "review-gate: .agent/$issue/$report_rel is not round $round (says '${reported_round:-none}')" >&2
+    fail=1
+  fi
+
+  if grep -qE "\*\*Status:\*\* *fail" "$report"; then
+    echo "review-gate: $report_rel says fail" >&2
+    fail=1
+  elif ! grep -qE "\*\*Status:\*\* *pass" "$report"; then
+    echo "review-gate: $report_rel has no **Status:** pass" >&2
+    fail=1
+  fi
+
+  line="$(grep -m1 -E '^\*\*Head:\*\*' "$report" || true)"
+  if [ -z "$line" ]; then
+    echo "review-gate: $report_rel has no **Head:** line" >&2
+    fail=1
+    continue
+  fi
+
+  reported="${line#\*\*Head:\*\*}"
+  reported="${reported//\`/}"
+  read -r reported _ <<< "$reported"
+  if ! git rev-parse --verify --quiet "${reported}^{commit}" > /dev/null; then
+    echo "review-gate: $report_rel head '$reported' is not a commit" >&2
+    fail=1
+    continue
+  fi
+  heads+=("$(git rev-parse "${reported}^{commit}")")
+done
+
+if [ "${#heads[@]}" -ne 3 ]; then
+  exit 1
+fi
+
+for reported_head in "${heads[@]}"; do
+  if [ "$reported_head" != "$reviewed" ]; then
+    echo "review-gate: families reviewed different heads ($reviewed vs $reported_head)" >&2
+    fail=1
+  fi
+done
+
+aggregate="$dir/review.md"
+if [ ! -f "$aggregate" ]; then
+  echo "review-gate: missing reports/review.md" >&2
+  fail=1
+elif ! grep -q "$reviewed_short" "$aggregate"; then
+  echo "review-gate: review.md does not name the reviewed head $reviewed_short" >&2
+  fail=1
+fi
+
+effective_reviewed="$(jq -r '.rebasedTo // .head' <<< "$round_json")"
+delta_kind_after=""
+if [ "$effective_reviewed" != "$head" ]; then
+  if ! git merge-base --is-ancestor "$effective_reviewed" "$head"; then
+    echo "review-gate: reviewed head ${effective_reviewed:0:7} is not an ancestor of ${head:0:7}" >&2
+    fail=1
+  else
+    delta_kind_after="$(delta_kind "$effective_reviewed" "$head")"
+    if [ "$delta_kind_after" = "source" ]; then
+      code="$(source_delta_paths "$effective_reviewed" "$head")"
+      printf 'review-gate: source changed after the reviewed head %s:\n%s\n' "$reviewed_short" "$code" >&2
+      fail=1
+    fi
+  fi
+fi
+
+if [ "$fail" -ne 0 ]; then
+  exit 1
+fi
+
+if [ "$reviewed" = "$head" ]; then
+  echo "review-gate: round $round, three families at $reviewed_short"
+elif [ "$effective_reviewed" != "$reviewed" ] && [ "$effective_reviewed" = "$head" ]; then
+  echo "review-gate: round $round, three families at $reviewed_short (rebased to ${head:0:7})"
+elif [ "$effective_reviewed" != "$reviewed" ]; then
+  echo "review-gate: round $round, three families at $reviewed_short (rebased to ${effective_reviewed:0:7}; ${delta_kind_after} delta to ${head:0:7})"
+else
+  echo "review-gate: round $round, three families at $reviewed_short (${delta_kind_after} delta to ${head:0:7})"
+fi
