@@ -105,12 +105,21 @@ Key mechanics live in their contracts, not here:
 
 ## Development
 
-Run the fixture conformance harness from this repository:
+Enable the pre-push hook once per clone (runs `bin/check.sh` before every push):
+
+```sh
+git config core.hooksPath .githooks
+```
+
+Run the checks manually:
 
 ```sh
 bash conformance/run.sh
 bash bin/check.sh
 ```
+
+`bin/check.sh` requires `shellcheck` (set `SDLC_SKIP_SHELLCHECK=1` to skip it
+deliberately); `git push --no-verify` bypasses the hook for one push.
 
 It creates a temporary consumer with fixture adapters, renders agents, validates
 the manifest, tests dispatcher resolution and plan guards, and proves a missing

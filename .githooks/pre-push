@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Pre-push gate for the pipeline repository: run the same aggregate self-check
+# as CI before the refs leave the machine. Bypass once with `git push --no-verify`.
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+exec bash "$root/bin/check.sh"

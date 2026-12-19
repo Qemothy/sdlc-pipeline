@@ -568,6 +568,10 @@ out="$(bash "$pipeline/scripts/check-portability.sh" "$ptmp" 2>&1)"; code=$?
 assert_eq "portability lint flags hardcoded extension" "$code" 1
 assert_contains "portability lint names file and line" "$out" "scripts/bad.sh:1"
 
+# pre-push hook runs the local aggregate check and is executable
+assert_eq "pre-push hook is executable" "$([ -x "$pipeline/.githooks/pre-push" ] && echo yes)" "yes"
+assert_contains "pre-push hook runs bin/check.sh" "$(cat "$pipeline/.githooks/pre-push")" 'bin/check.sh'
+
 # stage addenda are owned once by the implementer agent prompt
 grep -q 'docs/agents/stages/<stage>.md' "$pipeline/agents/implementer.md" \
   || missing_addenda=yes
