@@ -16,19 +16,18 @@ resolved configuration and this document for role semantics.
 - **`CONTEXT-MAP.md`** at the repo root if it exists: it points at one `CONTEXT.md` per context. Read each one relevant to the topic.
 - **`docs/adr/`**: read ADRs that touch the area you're about to work in. In multi-context repos, also check `src/<context>/docs/adr/` for context-scoped decisions.
 
-If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `sdlc-domain-modeling` skill creates them lazily when terms or decisions actually get resolved.
+If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront.
 
 ## File structure
 
-Layouts and rules for `CONTEXT.md`, `CONTEXT-MAP.md` and `docs/adr/` live in
-`skills/sdlc-domain-modeling/CONTEXT-FORMAT.md` and `ADR-FORMAT.md`. Create
-files lazily; absence is not a gap.
+Create `CONTEXT.md`, `CONTEXT-MAP.md` and `docs/adr/` files lazily, only when a
+term or decision is actually resolved; absence is not a gap.
 
 ## Use the glossary's vocabulary
 
 When your output names a domain concept (in an issue title, a refactor proposal, a hypothesis, a test name), use the term as defined in `CONTEXT.md`. Don't drift to synonyms the glossary explicitly avoids.
 
-If the concept you need isn't in the glossary yet, that's a signal: either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for `sdlc-domain-modeling`).
+If the concept you need isn't in the glossary yet, that's a signal: either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for a human).
 
 ## Flag ADR conflicts
 

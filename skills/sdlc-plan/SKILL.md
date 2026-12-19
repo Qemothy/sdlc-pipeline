@@ -29,8 +29,8 @@ AC without leaving the tree red between slices.
   platform or library API; a stale API assumption is a plan defect.
 - **Money and concurrency invariants.** State the invariant and its runnable
   guard (race test, statechart, property check).
-- **Domain language.** `sdlc-domain-modeling` for a fuzzy term or hard-to-reverse
-  decision. A product decision the ticket leaves open marks the plan `blocked`.
+- **Domain language.** A fuzzy term, a hard-to-reverse decision, or a product
+  decision the ticket leaves open marks the plan `blocked`.
 
 ## Pre-flight scan
 

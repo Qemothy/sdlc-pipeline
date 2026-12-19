@@ -46,7 +46,7 @@ a spec pointer; an epic never restates the spec.
 - [ ] Exit criteria are observable and include a denial
 - [ ] Preview scenario names the actors and path
 - [ ] Fits one milestone and one agent context per child
-- [ ] No open product decision; if one exists, take it to sdlc-grilling first
+- [ ] No open product decision; if one exists, a human resolves it first
 
 ## Notes
 - <links to ADRs, research, prototypes, or measurements>

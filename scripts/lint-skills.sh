@@ -87,7 +87,7 @@ for dir in "$root"/skills/*/; do
   while IFS= read -r ref; do
     [ -n "$ref" ] || continue
     [ -d "$root/skills/$ref" ] || err "skills/$name: references missing skill '$ref'"
-  done < <(grep -oE '`(sdlc-[a-z-]+|sdlc-grilling|sdlc-domain-modeling)`' "$skill" | tr -d '`' | sort -u || true)
+  done < <(grep -oE '`sdlc-[a-z-]+`' "$skill" | tr -d '`' | sort -u || true)
 done
 
 # Every canonical stage has a skill.
