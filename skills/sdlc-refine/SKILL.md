@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Refine
 
+> Stage addendum: if `docs/agents/stages/refine.md` exists, read it before acting; it owns repo-specific rules for this stage.
+
 A fresh session in the **same worktree**, given a PR number and the human's
 feedback verbatim. The branch and history stay; only the findings change.
 

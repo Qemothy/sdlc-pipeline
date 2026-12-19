@@ -14,7 +14,8 @@ covers that changed after its last sync commit.
 
 - **Read-only only.** Checks never mutate data, send email, or charge money.
 - **Per actor.** List the actor each check runs as, including a denial check
-  where a second tenant or lower role must see nothing.
+  where the second `domain.isolation` boundary (tenant/org/user) or lower role
+  must see nothing.
 - **Last synced:** `<commit sha>` — bump when the covered files change.
 
 ## Drift rule

@@ -15,6 +15,7 @@
           "state": {
             "enum": ["success", "pending", "failure", "skipped", "neutral", "cancelled", "error", "unknown"]
           },
+          "head": { "type": "string", "description": "Commit SHA the check ran on; a success from another head is stale." },
           "link": { "type": "string" }
         }
       }

@@ -8,7 +8,8 @@ shift || true
 
 case "$cmd" in
   capabilities)
-    printf '%s\n' '{"capabilities":[]}'
+    # Declare triggerModel too: on-push | on-ready | manual
+    printf '%s\n' '{"capabilities":[],"triggerModel":"on-ready"}'
     ;;
   checks | trigger | rerun)
     echo "ci adapter skeleton: '$cmd' is not implemented yet" >&2

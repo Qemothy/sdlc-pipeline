@@ -6,9 +6,16 @@ disable-model-invocation: true
 
 # PR
 
+> Stage addendum: if `docs/agents/stages/pr.md` exists, read it before acting; it owns repo-specific rules for this stage.
+
 The run ends here. You open the PR; the human merges.
 
 ## Before opening
+
+If `governance.ruleEdits` is `flag-for-human`, a diff touching protected files
+or agent-owned config must carry the `governance.rulesLabel` (default
+`needs-human-rules-review`); `handoff.sh` adds it through `codehost pr.label`
+when available and prints it otherwise. Never remove that label yourself.
 
 - Rebase on the ticket's base: `origin/<baseBranch>` for a root, the parent's
   head for a stacked ticket (never the default branch while the parent is

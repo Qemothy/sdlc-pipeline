@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verifies a run is actually ready to hand off: the branch, the head, every
-# gate and all three review reports agree with each other and with run.json.
+# gate and all configured review reports agree with each other and with run.json.
 #
 # Usage: verify-handoff.sh <issue>
 set -euo pipefail
@@ -196,8 +196,17 @@ fi
 preview_status="$(jq -r '.preview.status // empty' "$gates")"
 preview_reason="$(jq -r '.preview.reason // empty' "$gates")"
 if [ "$preview_status" = "skip" ] && ! printf '%s' "$preview_reason" | grep -qi 'docs-only'; then
-  echo "handoff: the preview gate may only be skipped for an intended docs-only change" >&2
-  fail=1
+  _vh_profile="$(sdlc_config_get ".profile" "web-app")"
+  _vh_tier="$(sdlc_config_get ".environment.tier" "ephemeral")"
+  case "$_vh_profile" in
+    library | cli) ;;
+    *)
+      if [ "$_vh_tier" != "none" ]; then
+        echo "handoff: the preview gate may only be skipped for an intended docs-only change or a profile/tier without previews" >&2
+        fail=1
+      fi
+      ;;
+  esac
 fi
 
 # A pass stamped for another head is stale evidence unless the later delta is
@@ -211,7 +220,11 @@ has_passing_test_evidence() {
   jq -s -e --arg h "$head" '
     map(select(
       .head == $h
-      and ((.slug + " " + .command) | test("test|unit|integration|e2e|coverage|vitest|playwright"; "i"))
+      and (
+        ((.category // "") | test("^(unit|integration|e2e|test|coverage)$"))
+        or ((.commandId // "") | test("unit|integration|e2e|test|coverage"; "i"))
+        or ((.slug + " " + .command) | test("test|unit|integration|e2e|coverage"; "i"))
+      )
     )) as $runs
     | select(($runs | length) > 0 and ($runs[-1].exit == 0))
   ' "$manifest" >/dev/null
@@ -260,18 +273,53 @@ fi
 if [ -z "$floor_base" ]; then
   echo "handoff: cannot resolve a base for the floor scan ($(sdlc_base_ref))" >&2
   fail=1
-elif ! bash "$root/.agents/pipeline/scripts/quality-scan.sh" "$floor_base"; then
-  echo "handoff: the floor scan found a bar-lowering change; fix it (there is no waiver)" >&2
-  fail=1
 fi
-
-# The security scan is re-run here like the floor scan: a secret or a
-# high-severity static finding cannot ride on an earlier green stamp.
-if [ -n "$floor_base" ] && [ -f "$root/.agents/pipeline/scripts/security-scan.sh" ]; then
-  if ! bash "$root/.agents/pipeline/scripts/security-scan.sh" "$floor_base"; then
-    echo "handoff: the security scan found a finding; fix it (there is no waiver)" >&2
+if [ -n "$floor_base" ]; then
+  governance="$(sdlc_config_get ".governance.ruleEdits" "forbid")"
+  if [ "$governance" = "flag-for-human" ]; then
+    resolved_rules="$(sdlc_config_resolve 2>/dev/null || echo '{}')"
+    mapfile -t rule_patterns < <(printf '%s' "$resolved_rules" | jq -r '((.quality.protectedFiles // []) + (.quality.agentProtectedPaths // []))[]?')
+    rule_files=""
+    if [ "${#rule_patterns[@]}" -gt 0 ]; then
+      while IFS= read -r changed_file; do
+        [ -n "$changed_file" ] || continue
+        if sdlc_matches_any "$changed_file" "${rule_patterns[@]}"; then
+          rule_files+="$changed_file"$'\n'
+        fi
+      done < <(git diff --name-only "$floor_base"...HEAD)
+    fi
+    if [ -n "$rule_files" ]; then
+      rules_label="$(sdlc_config_get ".governance.rulesLabel" "needs-human-rules-review")"
+      echo "handoff: rule/config change(s) require human rules review ($rules_label):" >&2
+      printf '%s' "$rule_files" | sed 's/^/  - /' >&2
+      pr_for_label="$(jq -r '.pr // empty' "$run" 2>/dev/null || true)"
+      if [ -n "$pr_for_label" ] && [ -x "$root/.agents/pipeline/bin/sdlc" ]; then
+        if ! sdlc_dispatch codehost pr label "$pr_for_label" --add "$rules_label" >/dev/null 2>&1; then
+          echo "handoff: add label '$rules_label' to PR #$pr_for_label manually (codehost pr.label unavailable)" >&2
+        fi
+      fi
+    fi
+  fi
+fi
+if [ -n "$floor_base" ]; then
+  check_err="$(mktemp)"
+  set +e
+  check_json="$(sdlc_dispatch check run --stage floor --base "$floor_base" --head "$head" 2>"$check_err")"
+  check_rc=$?
+  set -e
+  if [ "$check_rc" -eq 2 ]; then
+    echo "handoff: check run failed closed at ${head:0:7}: $(tr '\n' ' ' < "$check_err")" >&2
+    fail=1
+  elif [ "$check_rc" -ne 0 ]; then
+    echo "handoff: re-running core, pack and consumer checks at ${head:0:7} found findings (there is no waiver):" >&2
+    if printf '%s' "$check_json" | jq -e '.findings | type == "array"' >/dev/null 2>&1; then
+      printf '%s' "$check_json" | jq -r '.findings[] | "  \(.check // "core"): \(.rule) \(.file):\(.line)"' >&2
+    else
+      cat "$check_err" >&2
+    fi
     fail=1
   fi
+  rm -f "$check_err"
 fi
 
 # A performance sample artifact, when present, must satisfy the benchmark

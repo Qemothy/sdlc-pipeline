@@ -101,6 +101,23 @@ if alive "${pids[@]}"; then
   exit 1
 fi
 
+# Preview lifecycle: release a lease and tear down the aborted run's preview
+# when the adapter supports it. Best-effort; never blocks the abort record.
+pr="$(jq -r '.pr // empty' "$run" 2>/dev/null || true)"
+if [ -z "$pr" ] && [ -f "$dir/worktree-path" ]; then
+  wdir="$(cat "$dir/worktree-path" 2>/dev/null || true)"
+  [ -n "$wdir" ] && [ -f "$wdir/.agent/$issue/run.json" ] && pr="$(jq -r '.pr // empty' "$wdir/.agent/$issue/run.json" 2>/dev/null || true)"
+fi
+if [ -n "$pr" ] && [ -x "$root/.agents/pipeline/bin/sdlc" ]; then
+  caps="$(SDLC_ROOT="$root" "$root/.agents/pipeline/bin/sdlc" environment capabilities --json 2>/dev/null || true)"
+  if printf '%s' "$caps" | jq -e '.capabilities | index("release") != null' >/dev/null 2>&1; then
+    SDLC_ROOT="$root" "$root/.agents/pipeline/bin/sdlc" environment release "$pr" >/dev/null 2>&1 || true
+  fi
+  if printf '%s' "$caps" | jq -e '.capabilities | index("teardown") != null' >/dev/null 2>&1; then
+    SDLC_ROOT="$root" "$root/.agents/pipeline/bin/sdlc" environment teardown "$pr" >/dev/null 2>&1 || echo "abort: environment teardown $pr failed (best-effort)" >&2
+  fi
+fi
+
 at="$(date -Iseconds)"
 tmp="$(mktemp)"
 jq --arg reason "$reason" --arg at "$at" \

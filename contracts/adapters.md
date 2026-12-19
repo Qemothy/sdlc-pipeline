@@ -90,6 +90,7 @@ Git server / landing operations.
 | `pr ready <number>` / `pr ready <number> --undo` | — | none |
 | `pr retarget <number> --base <branch>` | — | none |
 | `pr close <number>` | — | none (optional) |
+| `pr label <number> --add <label>` / `--remove <label>` | repeatable | none (optional; used by `flag-for-human` governance to add `needs-human-rules-review`) |
 
 Pull request JSON:
 
@@ -120,21 +121,26 @@ Continuous integration / preview workflow operations.
 
 | Verb | Arguments | Output |
 | --- | --- | --- |
-| `capabilities --json` | — | `{"capabilities":[...]}` |
-| `checks <pr> --json` | — | `{"checks":[{"name":"preview/deploy","state":"success","link":"..."}]}` |
+| `capabilities --json` | — | `{"capabilities":[...], "triggerModel":"on-push|on-ready|manual"}` |
+| `checks <pr> --json` | — | `{"checks":[{"name":"preview/deploy","state":"success","head":"<sha>","link":"..."}]}` |
 | `trigger <pr>` | — | none (starts or refreshes the CI/preview run for the current head) |
 | `rerun <run-id> [--failed]` | — | none (optional) |
 
 Normalized check states: `success`, `pending`, `failure`, `skipped`,
-`neutral`, `cancelled`, `error`, `unknown`. An adapter returns an empty list
-while no checks exist yet; a tooling failure exits `2`.
+`neutral`, `cancelled`, `error`, `unknown`. Each check **must** carry the
+`head` SHA it ran on; `wait-for-preview.sh` rejects a green check whose head
+does not match the ticket head. An adapter returns an empty list while no
+checks exist yet; a tooling failure exits `2`.
 
 Required capabilities: `checks`, `trigger`.
 
-`trigger` is how the pipeline requests a fresh run at the current head. On
-GitHub it maps to the `draft -> ready` (or `ready -> draft -> ready`)
-transition that produces `ready_for_review`; on another provider it triggers
-that provider's pipeline directly.
+The adapter declares `triggerModel` in `capabilities --json`:
+`on-push` (a push starts CI; `trigger` requests a rerun at the current head),
+`on-ready` (GitHub default: `trigger` performs the draft↔ready transition that
+produces `ready_for_review`), or `manual` (documented manual path). The
+pipeline never assumes a trigger model; `retrigger-ci.sh` validates the
+declared value and delegates to `trigger`. Logical preview check names in the
+manifest can be mapped to provider names with `environment.checkMap`.
 
 ### `environment`
 
@@ -143,15 +149,29 @@ Per-ticket ephemeral preview environments.
 | Verb | Arguments | Output |
 | --- | --- | --- |
 | `capabilities --json` | — | `{"capabilities":[...]}` |
-| `provision <pr> [--head <sha>] --json` | — | `{"url":"https://..."}` |
-| `url <pr> --json` | — | `{"url":"https://..."}` |
+| `provision <pr> [--head <sha>] --json` | — | `{"url":"https://..."}` or `{"base":"https://...","hosts":{...},"actors":[...]}` |
+| `url <pr> --json` | — | same shape as `provision`; `base` is used when present, else `url` |
 | `seed <pr>` | — | Seeded state; exits non-zero on failure |
 | `wait-healthy <url> [--timeout <seconds>]` | — | Health payload JSON; exits non-zero when unhealthy |
 | `logs <pr>` | — | Text logs on stdout |
 | `teardown <pr>` | — | none; exits non-zero if cleanup cannot be proven |
+| `lease <pr>` | — | none (required when `environment.tier=leased`) |
+| `release <pr>` | — | none (required when `environment.tier=leased`) |
+| `access <pr> [--host <name>] --json` | — | optional `{"headers":{...}}` or `{"proxy":"http://..."}` for gated previews (Access/basic auth) |
 
 Required capabilities: `provision`, `url`, `seed`, `wait-healthy`, `logs`,
-`teardown`.
+`teardown`. For `environment.tier=leased`, `lease` and `release` are also
+required. For `environment.tier=none` the environment adapter is optional.
+
+`url` / `provision` return actor and host information when the application is
+host-based or has several seeded actors: `hosts` maps a logical host/tenant
+name to its URL and `actors` lists `{role, user, host?, secretRef?}` without
+embedding secrets. `wait-healthy` must print non-sensitive identity fields:
+`{"env":"preview","head":"<sha>","seedMarker":"...","providerModes":{...}}`;
+`scripts/check-preview-health.sh` validates those fields and compares `head`
+with the ticket head. `lease`/`release` prevent two runs colliding on a shared
+(leased) environment; `finish-ticket.sh` releases leases best-effort and aborts
+release/teardown through the adapter.
 
 The preview contract in the consumer's `docs/agents/preview-contract.md`
 (overriding `.agents/pipeline/templates/docs/agents/preview-contract.md`)
@@ -166,7 +186,16 @@ synthetic only; the pipeline never promotes a preview to production.
 | `tickets.dependencies` / `blocked_by` | The planner agent's graph is authoritative; the ticket body's `Blocked by:` declaration is recorded by the planner. |
 | `tickets.comment` / `tickets.label` | Required — a tracker without them cannot run the pipeline. |
 | `codehost.pr.retarget` | Required for stacked batches; a consumer that refuses it cannot stack children. |
+| `codehost.pr.label` | `flag-for-human` governance prints the label to apply manually when the adapter lacks `pr.label`. |
+| `environment.access` | Smoke/browser agents navigate the preview directly when no gated access helper is supplied. |
 | `ci.rerun` | Infrastructure retries are done manually in the provider UI and recorded as evidence; the gate still applies. |
+
+## Check plugins
+
+Deterministic checks (floor scan, secret scan, UI tokens, dependency guard and
+any consumer-owned check) follow `contracts/checks.md`:
+`<check> --base <sha> --head <sha>` prints findings JSON and exits 0/1/2.
+`sdlc check run` executes core, pack and `.agents/checks/*` executables.
 
 ## Dispatcher guarantees
 

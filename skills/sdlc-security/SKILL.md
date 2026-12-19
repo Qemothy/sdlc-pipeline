@@ -6,26 +6,32 @@ disable-model-invocation: true
 
 # Security
 
+> Stage addendum: if `docs/agents/stages/security.md` exists, read it before acting; it owns repo-specific rules for this stage.
+
 Deep stage. Scope is the diff: skip nothing it touches, audit nothing outside it.
 
 ## 1. Authz matrix
 
 For every added or changed route, execute:
 
-| Route | anonymous | <role A> | <role B> | owner | other tenant |
-|-------|-----------|----------|----------|-------|--------------|
+| Route | anonymous | <role A> | <role B> | owner | other boundary |
+|-------|-----------|----------|----------|-------|----------------|
 
-Roles come from the spec and `docs/agents/domain.md` (capability bundles, never
-ranked); expected cells from the spec and ADRs. A cell is verified by a request,
+Roles come from `.domain.roles` in resolved config, the spec and
+`docs/agents/domain.md` (capability bundles, never ranked); the isolation
+columns come from `.domain.isolation` (`tenant | org | user | none` — replace
+"other tenant" with the matching boundary; skip the column when isolation is
+`none`). Expected cells from the spec and ADRs. A cell is verified by a request,
 not by reading code. A 200 where a denial is expected is **critical**.
 
 ## 2. Tenancy and RLS
 
-- Every tenant-owned query is scoped server-side; the tenant never comes from
-  the client.
-- Attempt cross-tenant read and write with a second tenant's real ids, then the
-  same in a DB session with **no** tenant context: both layers must reject.
-- A new tenant-owned table has a tenant column and a policy; a missing policy
+- Every query behind the isolation boundary is scoped server-side; the
+  boundary id never comes from the client.
+- Attempt cross-boundary read and write with a second boundary's real ids
+  (second tenant/org/user), then the same in a DB session with **no** boundary
+  context when the data layer supports it: every configured layer must reject.
+- A new isolated table has its boundary column and policy; a missing policy
   fails the gate.
 
 ## 3. Data exposure

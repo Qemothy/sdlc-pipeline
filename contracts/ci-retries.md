@@ -6,10 +6,14 @@ instead of restating it.
 
 ## Trigger
 
-CI and the preview trigger only on the provider's review-ready transition (on
-GitHub `pull_request: ready_for_review`), never on a push. Opening a draft PR
-and pushing commits trigger nothing; `codehost pr ready` is the event that
-starts CI and the preview.
+The ci adapter declares its `triggerModel` (`on-push | on-ready | manual`) in
+`ci capabilities --json`. On a provider using `on-ready` (GitHub
+`pull_request: ready_for_review`), opening a draft PR and pushing commits
+trigger nothing; `codehost pr ready` is the event that starts CI and the
+preview. On `on-push` providers a push starts CI/preview; the adapter's
+`trigger` requests a fresh run at the current head. Checks must report the
+`head` SHA they ran on; a green check for another head is stale and fails the
+preview wait.
 
 After pushing a fix (or opening a draft that still needs checks), request a
 fresh run at the current head with:

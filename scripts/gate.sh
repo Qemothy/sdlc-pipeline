@@ -63,8 +63,17 @@ if [ "$status" = "skip" ]; then
   ux | smoke | adversarial) ;;
   preview)
     if ! printf '%s' "$reason" | grep -qi 'docs-only'; then
-      echo "gate: preview skip is only for an intended docs-only change; name 'docs-only' in the reason" >&2
-      exit 1
+      _gate_profile="$(sdlc_config_get ".profile" "web-app")"
+      _gate_tier="$(sdlc_config_get ".environment.tier" "ephemeral")"
+      case "$_gate_profile" in
+        library | cli) ;;
+        *)
+          if [ "$_gate_tier" != "none" ]; then
+            echo "gate: preview skip is only for an intended docs-only change or a profile/tier without previews; name 'docs-only' in the reason" >&2
+            exit 1
+          fi
+          ;;
+      esac
     fi
     ;;
   *)
@@ -112,7 +121,7 @@ case "$status" in
 esac
 at="$(date -Iseconds)"
 
-# A review pass is only real when all three families named the current head
+# A review pass is only real when all configured families named the current head
 # (or a docs-only delta after their round head).
 if [ "$stage" = "review" ]; then
   case "$status" in

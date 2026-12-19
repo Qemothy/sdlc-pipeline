@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # UX
 
+> Stage addendum: if `docs/agents/stages/ux.md` exists, read it before acting; it owns repo-specific rules for this stage.
+
 Runs only when the diff touches a user-visible surface or the queries behind
 one; otherwise stamp `skip` with that reason. `sdlc-implement` builds to the
 craft rules below; this stage verifies them.
@@ -37,8 +39,11 @@ craft rules below; this stage verifies them.
 
 ## Interaction performance
 
-Follow `contracts/interaction-performance.md` (budget, guard, perf sample). A
-changed surface with no declared budget: report the delta and mark `blocked`.
+Follow `contracts/interaction-performance.md` using `.rendering` (`mpa | spa |
+hybrid`): MPA measures page response/TTFB/LCP, document weight, round trips and
+pending submit state; SPA measures click-to-shell, in-place update, bundle
+growth, awaited loader data and added sequential requests. A changed surface
+with no declared budget: report the delta and mark `blocked`.
 
 ## Write
 

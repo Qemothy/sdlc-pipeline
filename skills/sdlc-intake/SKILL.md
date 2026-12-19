@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Intake
 
+> Stage addendum: if `docs/agents/stages/intake.md` exists, read it before acting; it owns repo-specific rules for this stage.
+
 Turn a ticket into a runnable brief, or stop before spending anything on it.
 
 ## Read
@@ -55,12 +57,14 @@ All of these must hold:
    (default `ready-for-agent`), not claimed by another run.
 2. Numbered acceptance criteria (`AC1`…`ACn`), each observable and testable.
 3. A spec pointer (`docs/… §…`) and an explicit out-of-scope.
-4. A preview scenario: tenants, actors, click path, expected result.
+4. A preview scenario: actors, isolation boundaries per `.domain.isolation`
+   (or "None — isolation=none"), click path, expected result.
 5. No open blockers reported by the tracker, **or** every open blocker is a
    verified predecessor (see below), **or** the planner's batch graph places
    this ticket as a stacked child with a verified predecessor.
-6. An `## Interaction performance` block: affected journeys, declared budget
-   and deterministic guard, or `None — no UI, data-path, or navigation change`
+6. An `## Interaction performance` block: rendering model
+   (`.rendering` = mpa | spa | hybrid), affected journeys, declared budget and
+   deterministic guard, or `None — no UI, data-path, or navigation change`
    (`contracts/interaction-performance.md`).
 
 If any is missing: comment the exact gaps on the ticket
@@ -115,7 +119,8 @@ Write `.agent/<issue>/intake.md`:
 - ADR-00xx: <decision that constrains this ticket>
 
 ## Preview scenario
-Tenants: … · Actors: … · Path: … · Expected: …
+Actors / boundaries: … · Path: … · Expected: … (roles from `.domain.roles`,
+boundaries from `.domain.isolation`; use "None — isolation=none" when none)
 
 ## Interaction performance
 <copy the ticket's journeys, budget, and deterministic guard; or None>

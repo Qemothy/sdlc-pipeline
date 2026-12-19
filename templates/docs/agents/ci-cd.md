@@ -1,31 +1,39 @@
 # CI/CD contract
 
-The pipeline reads all project commands and gate switches from
-`.agents/sdlc.json`; the commands table there is canonical.
+The pipeline reads all project commands and gate switches from the resolved
+configuration (core defaults <- selected stack packs <- `.agents/sdlc.json`);
+the commands table in the manifest is canonical.
 
 ## Commands
 
-- `commands.typecheck`, `commands.lint`, `commands.lintChanged`,
-  `commands.formatCheck`, `commands.build` — static gate.
-- `commands.unit`, `commands.integration`, `commands.e2e`, `commands.e2eList` —
-  test tiers.
-- `commands.coverageChanged`, `commands.dependencyAudit`, `commands.install` —
-  coverage and dependency gates.
-- `commands.prePush` — optional local pre-push aggregate.
+Commands are typed capabilities: `commands.static` is an array of
+`{id, run}` entries; other commands are strings or `{id, run, targets,
+targetsFrom, needs}`. Required categories are `static`, `unit`, `build`; a
+missing category needs `waivers.<category>` with a reason. Optional commands
+include `install`, `lintChanged`, `formatCheck`, `integration`, `e2e`,
+`e2eList`, `coverageChanged`, `dependencyAudit`, `deadCode`, `architecture`,
+`performanceSample`, `prePush`, `mutation`.
 
-Skills never hardcode a toolchain (`bun`, `npm`, `pytest`, ...); they run the
-manifest command. `AGENTS.md` may mirror the table for humans, but the manifest
-is what scripts read.
+Skills never hardcode a toolchain; they run resolved commands
+(`sdlc config resolve`). `doctor` checks every `needs` entry through the
+`tools` probes and fails early when a required tool/environment is absent.
+
+## Checks and plugins
+
+Core, stack-pack and consumer checks follow `contracts/checks.md`
+(`<check> --base <sha> --head <sha>` -> findings JSON, exit 0/1/2).
+Consumer checks live in `.agents/checks/*`. `sdlc check run` aggregates them;
+the handoff re-runs the core floor and security checks.
 
 ## Triggers and evidence
 
-The pipeline's execution model is documented in the skills:
-
-- Ladder tiers, gates, and handoff are enforced by
-  `scripts/gate.sh`, `scripts/handoff.sh`, and `scripts/verify-handoff.sh`.
-- CI adapters own provider triggers (`ci trigger`) and check states
-  (`ci checks`). Never rely on a plain push to start CI on providers that
-  trigger on review readiness.
+- The ci adapter declares `triggerModel` (`on-push | on-ready | manual`);
+  checks report the `head` SHA they ran on; `environment.checkMap` maps
+  logical check names to provider names.
+- Ladder tiers, gates, and handoff are enforced by `scripts/gate.sh`,
+  `scripts/handoff.sh`, and `scripts/verify-handoff.sh`.
+- `evidence.sh` records command id and category so handoff verifies that a
+  test-category command passed at the final head for test-only deltas.
 - A red gate is diagnosed before retrying; infrastructure retries are bounded
   to one per cause and recorded as evidence.
 

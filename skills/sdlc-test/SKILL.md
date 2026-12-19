@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Test
 
+> Stage addendum: if `docs/agents/stages/test.md` exists, read it before acting; it owns repo-specific rules for this stage.
+
 Tests prove the acceptance criteria; they are not a coverage ritual. The
 per-slice fast tier is defined in `sdlc-check`; this skill is the full pass.
 
@@ -32,9 +34,11 @@ per-slice fast tier is defined in `sdlc-check`; this skill is the full pass.
 
 1. **Unit** (`.commands.unit`) — pure logic, boundaries, error paths.
 2. **Integration** (`.commands.integration`) against the real data layer;
-   tenancy and authorization are proven by the system, not app code. For every
-   tenant-scoped change at least one test asserts *no data* is returned, not
-   just a 403 (wrong tenant, wrong role, missing/expired token, owner-only).
+   isolation and authorization are proven by the system, not app code. For
+   every change behind `domain.isolation` at least one test asserts *no data*
+   is returned across the configured boundary, not just a 403 (wrong
+   tenant/org/user, wrong role, missing/expired token, owner-only). When
+   `domain.isolation=none`, record that level/denial as not applicable.
 3. **API contract** — every touched endpoint: status, shape, auth failures, and
    the error **body** for each documented error status. Validation lives in one
    layer (schema + error hook, or a hand check — never both); pin the body the
@@ -43,9 +47,13 @@ per-slice fast tier is defined in `sdlc-check`; this skill is the full pass.
    them on the preview. Removing a route or field updates every walk that named
    it in the same commit. `.commands.e2eList` proves a walk compiles; it is not
    a pass. `.gates.e2e: false` ⇒ record the level `skip`.
+   In native/API-only profiles, use the configured integration/contract tier
+   (`.commands.integration`) instead of a browser tier.
 
 The deterministic interaction guard (`contracts/interaction-performance.md`) is
-owned here and must run in CI or a required preview check.
+owned here and must run in CI or a required preview check; its assertions follow
+the manifest's `rendering` (`mpa` = no extra navigation/sequential request;
+`spa` = no full-document reload/awaited loader data; `hybrid` = per-surface).
 
 ## Mutation probe
 
@@ -67,7 +75,7 @@ bash .agents/pipeline/scripts/ac-trace.sh <issue> .agent/<issue>/reports/test.md
 ## Write
 
 `.agent/<issue>/reports/test.md` (integration run captured as
-`evidence.sh <issue> test-integration -- <.commands.integration>`):
+`evidence.sh <issue> test-integration --category integration --command-id <id> -- <integration command>` — `verify-handoff.sh` accepts a test-only delta only when a passing unit/integration/e2e/coverage command is recorded at the final head):
 
 ```markdown
 **Status:** pass | fail | blocked

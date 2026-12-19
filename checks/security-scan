@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Core security check: secret patterns on added lines, plus gitleaks/Semgrep
+when installed. Prints findings only (values are never emitted)."""
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+import sys
+
+from _common import (
+    ToolingError,
+    changed_files,
+    compile_patterns,
+    diff_lines,
+    emit,
+    load_config,
+    main_wrapper,
+    matches_compiled,
+    parse_args,
+    repo_root,
+    resolve_refs,
+)
+
+SECRET_RE = re.compile(
+    r"AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|-----BEGIN ([A-Z ]+ )?PRIVATE KEY-----"
+    r"|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}"
+    r"|sk-[A-Za-z0-9]{20,}|sk_live_[A-Za-z0-9]{16,}|rk_live_[A-Za-z0-9]{16,}"
+    r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+    r"|(password|passwd|secret|api[_-]?key|token)[\s]*[:=][\s]*[\"'][^\"'\s]{12,}[\"']"
+)
+ALLOW_RE = re.compile(r"gitleaks:allow|pragma: allowlist secret|example|placeholder|dummy", re.I)
+
+
+def main(argv: list[str]) -> int:
+    root = repo_root()
+    cfg = load_config(root)
+    args = parse_args(argv)
+    base, head = resolve_refs(root, cfg, args)
+    files = changed_files(root, base, head)
+    # Lock files are excluded from the regex pass via the resolved path class.
+    lock_rx = compile_patterns((cfg.get("paths") or {}).get("lockfiles") or [])
+    scan_files = [f for f in files if not matches_compiled(f, lock_rx)]
+    added, _ = diff_lines(root, base, head, scan_files)
+    findings: list[dict] = []
+    seen: set[tuple[str, str, int]] = set()
+
+    def add(rule: str, file: str, line: int) -> None:
+        key = (rule, file, line)
+        if key in seen:
+            return
+        seen.add(key)
+        findings.append({"rule": rule, "file": file, "line": line, "severity": "error"})
+
+    for file, line, content in added:
+        if ALLOW_RE.search(content):
+            continue
+        if SECRET_RE.search(content):
+            add("secret-pattern", file, line)
+
+    if shutil.which("gitleaks"):
+        proc = subprocess.run(
+            ["gitleaks", "detect", "--source", root, "--redact", "--no-banner", "--log-opts", f"{base}..{head}"],
+            capture_output=True, text=True, check=False,
+        )
+        if proc.returncode not in (0, 1):
+            raise ToolingError(f"gitleaks failed with exit {proc.returncode} (incomplete scan)")
+        if proc.returncode == 1:
+            add("gitleaks", "", 0)
+
+    if shutil.which("semgrep"):
+        semgrep_config = (cfg.get("quality") or {}).get("semgrepConfig") or ""
+        cmd = ["semgrep", "scan", "--error", "--quiet", "--severity", "ERROR"]
+        cmd += ["--config", semgrep_config] if semgrep_config else ["--config", "auto"]
+        proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True, check=False)
+        if proc.returncode not in (0, 1):
+            raise ToolingError(f"semgrep failed with exit {proc.returncode} (incomplete scan)")
+        if proc.returncode == 1:
+            add("semgrep", "", 0)
+
+    return emit(findings)
+
+
+if __name__ == "__main__":
+    main_wrapper(main)

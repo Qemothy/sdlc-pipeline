@@ -13,13 +13,13 @@ The shape of an implementation ticket. Work-item authoring skills write this;
 ## Acceptance criteria
 - [ ] AC1: <observable behaviour, using the glossary's vocabulary>
 - [ ] AC2: ...
-- [ ] ACn: <a denial: the wrong tenant or role gets nothing>
+- [ ] ACn: <a denial: for `domain.isolation=tenant` the wrong tenant sees nothing; for org/user the wrong org/user or role gets nothing; write "None — isolation=none" when it does not apply>
 
 ## Out of scope
 - <what this ticket deliberately does not do>
 
 ## Preview scenario
-- Tenants: <slug(s), including a second tenant for the denial case>
+- Actors / boundaries: <roles and isolation-boundary fixtures (e.g. tenants/orgs/users), including a second boundary for the denial case when isolation is not none>
 - Actors: <roles>
 - Path: <exact clicks or requests>
 - Expected: <what the human should see>
@@ -27,6 +27,8 @@ The shape of an implementation ticket. Work-item authoring skills write this;
 ## Interaction performance
 <required when the ticket changes a UI surface, a query/data path, or in-app
 navigation; otherwise write "None — no UI, data-path, or navigation change".>
+- Rendering: <mpa | spa | hybrid from .agents/sdlc.json — which meaning of
+  navigation/pending feedback applies to this journey>
 - Journeys: <user journeys this ticket affects>
 - Budget: <declared budget from the project's quality.performance config / doc,
   or baseline + target if the budget is set by a measurement ticket>
@@ -50,12 +52,13 @@ navigation; otherwise write "None — no UI, data-path, or navigation change".>
 
 - The ticket in the tracker **is** the work item. Never keep a local copy of the
   body; `.agent/<id>/` is run evidence, not a ticket.
-- Every ticket has at least one **negative** criterion when it touches
-  tenant-owned data. "A second tenant sees nothing" is an AC, not a detail.
+- Every ticket has at least one **negative** criterion when it touches data
+  behind `domain.isolation` (tenant, org or user). For a tenant boundary, "A
+  second tenant sees nothing" is an AC, not a detail.
 - Acceptance criteria describe behaviour a human can observe on the preview.
   "Refactor X" is not an AC.
 - The ticket owns *what*; the spec owns *how the system behaves*. If the ticket
-  needs a new decision, it is not ready — take it through grilling first.
+  needs a new decision, it is not ready — take it through sdlc-grilling first.
 - A ticket that cannot fit one run is split; `sdlc-plan` enforces a 6-slice cap.
 - UI, data-path, and in-app-navigation tickets must fill `## Interaction
   performance`; leaving it silent is a Definition of Ready failure.

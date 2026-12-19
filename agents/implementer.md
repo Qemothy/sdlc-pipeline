@@ -21,24 +21,14 @@ permissions:
   - action: subagent
     resource: "*"
     effect: deny
-  - action: subagent
-    resource: "reviewer-glm"
-    effect: allow
-  - action: subagent
-    resource: "reviewer-haiku"
-    effect: allow
-  - action: subagent
-    resource: "reviewer-qwen"
-    effect: allow
+{{REVIEWER_SUBAGENTS}}
   - action: skill
     resource: "*"
     effect: deny
   - action: skill
     resource: "sdlc-*"
     effect: allow
-  - action: skill
-    resource: "domain-modeling"
-    effect: allow
+{{EXTRA_SKILLS}}
 ---
 
 You implement exactly one ticket and stop at a ready-to-merge PR.

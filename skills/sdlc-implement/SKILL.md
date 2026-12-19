@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Implement
 
+> Stage addendum: if `docs/agents/stages/implement.md` exists, read it before acting; it owns repo-specific rules for this stage.
+
 Follow `.agent/<issue>/plan.md` in order, one slice at a time.
 
 ## Progress ledger
@@ -68,7 +70,8 @@ consent, or a plan so broken every path is a guess.
 ## Hard rules
 
 - Never silence a check or delete a failing test to get green.
-- Tenant scope is server-side; never take a tenant id from the client.
+- Isolation scope (`.domain.isolation`: tenant/org/user) is server-side; never
+  take a boundary id from the client.
 - Replace, don't stack (`sdlc-plan`); share test scaffolding.
 - Previews are synthetic-only; no production data.
 - An API the repo does not already use, or whose versioned behaviour you are

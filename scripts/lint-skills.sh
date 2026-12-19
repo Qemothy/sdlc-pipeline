@@ -87,7 +87,7 @@ for dir in "$root"/skills/*/; do
   while IFS= read -r ref; do
     [ -n "$ref" ] || continue
     [ -d "$root/skills/$ref" ] || err "skills/$name: references missing skill '$ref'"
-  done < <(grep -oE '`(sdlc-[a-z-]+|domain-modeling|grilling|grill-with-docs)`' "$skill" | tr -d '`' | sort -u || true)
+  done < <(grep -oE '`(sdlc-[a-z-]+|sdlc-grilling|sdlc-domain-modeling)`' "$skill" | tr -d '`' | sort -u || true)
 done
 
 # Every canonical stage has a skill.
@@ -109,9 +109,7 @@ if [ -d "$root/agents" ]; then
     fi
   done
   if [ -n "$reviewers" ]; then
-    for family in glm haiku qwen; do
-      [ -f "$root/agents/reviewer-$family.md" ] || [ -f "$root/agents/reviewer.md" ] || err "no reviewer agent template for family '$family'"
-    done
+    [ -f "$root/agents/reviewer.md" ] || err "no reviewer agent template at agents/reviewer.md"
   fi
 fi
 

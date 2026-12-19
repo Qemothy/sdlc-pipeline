@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Orchestrate
 
+> Stage addendum: if `docs/agents/stages/orchestrate.md` exists, read it before acting; it owns repo-specific rules for this stage.
+
 Turn the ticket ids the human named ("develop 28 29 32") into ready-to-merge
 PRs. No ids: stop and ask; never infer a batch. You write no product code, never
 merge, and reach providers only through `.agents/pipeline/bin/sdlc <capability>

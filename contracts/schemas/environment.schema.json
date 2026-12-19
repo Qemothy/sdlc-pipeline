@@ -2,10 +2,26 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/sdlc-pipeline/contracts/schemas/environment.schema.json",
   "title": "Normalized preview environment",
-  "type": "object",
-  "required": ["url"],
-  "properties": {
-    "url": { "type": "string", "pattern": "^https?://" },
-    "health": { "type": "object" }
-  }
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["url"],
+      "properties": {
+        "url": { "type": "string", "pattern": "^https?://" },
+        "hosts": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^https?://" } },
+        "actors": { "type": "array", "items": { "type": "object" } },
+        "health": { "type": "object" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["base"],
+      "properties": {
+        "base": { "type": "string", "pattern": "^https?://" },
+        "hosts": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^https?://" } },
+        "actors": { "type": "array", "items": { "type": "object" } },
+        "health": { "type": "object" }
+      }
+    }
+  ]
 }

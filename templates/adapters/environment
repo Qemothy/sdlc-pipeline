@@ -10,7 +10,7 @@ case "$cmd" in
   capabilities)
     printf '%s\n' '{"capabilities":[]}'
     ;;
-  provision | url | seed | wait-healthy | logs | teardown)
+  provision | url | seed | wait-healthy | logs | teardown | lease | release | access)
     echo "environment adapter skeleton: '$cmd' is not implemented yet" >&2
     exit 2
     ;;

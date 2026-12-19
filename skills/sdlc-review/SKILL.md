@@ -6,16 +6,19 @@ disable-model-invocation: true
 
 # Review
 
-Deep stage, after `check`, `test`, `security` and `adversarial` are green. Three
-reviewer families read the same frozen diff cold, each in its own session.
-`agents/reviewer.md` owns the report template, severities, independence and
-read-only rules; `review-round.sh` owns the round budget and its modes (run it
-without arguments for usage).
+> Stage addendum: if `docs/agents/stages/review.md` exists, read it before acting; it owns repo-specific rules for this stage.
+
+Deep stage, after `check`, `test`, `security` and `adversarial` are green.
+Every configured reviewer family (`.models.reviewers` / `.models.reviewerList`
+in resolved config; at least `.models.minReviewers`, default 2) reads the same
+frozen diff cold, each in its own session. `agents/reviewer.md` owns the report
+template, severities, independence and read-only rules; `review-round.sh` owns
+the round budget and its modes (run it without arguments for usage).
 
 ## Open the round
 
-Freeze the head: no commit, amend, rebase or tree edit lands until all three
-reports exist. Then open the round and build the package:
+Freeze the head: no commit, amend, rebase or tree edit lands until every
+configured family report exists. Then open the round and build the package:
 
 ```sh
 HEAD=$(git rev-parse HEAD)
@@ -29,15 +32,18 @@ merge-base with the default branch. Set `run.json.head` to `$HEAD`.
 
 Round 3 needs `--fix-verify`; rounds 4+ need `--extend --reason <text>
 --resolves <family:id>=<commit>` for every blocking finding recorded by
-`review-round.sh close … fail --blocking <family:id>=<paths>`. Past
-`.gates.reviewRounds` the run is blocked.
+`review-round.sh close … fail --blocking <family:id>=<paths>` (family names
+are the configured reviewer names). Past `.gates.reviewRounds` the run is
+blocked.
 
 ## Dispatch
 
-One subagent per family — `reviewer-glm`, `reviewer-haiku`, `reviewer-qwen` —
-all three in one dispatch block. Never dispatch a family twice at one head; a
-new opinion is a new round at a new head. Pass `sessionID` only when a tool
-result returned that exact id. Never ask a reviewer to reassess: fix or rebut.
+One subagent per configured family — `.agents/pipeline/bin/sdlc config resolve`
+lists them at `.models.reviewerList` as `{name, model}`; the rendered agents
+are `reviewer-<name>` (from `sdlc render-agents`). Dispatch all configured
+families in one block. Never dispatch a family twice at one head; a new opinion
+is a new round at a new head. Pass `sessionID` only when a tool result returned
+that exact id. Never ask a reviewer to reassess: fix or rebut.
 
 Prompt (replace the placeholders):
 
@@ -49,8 +55,9 @@ Spec: <pointers from intake.md>. Standards: AGENTS.md and the manifest docs path
 Report: .agent/<issue>/reports/review-<family>.md
 ```
 
-Wait for all three; do not aggregate, fix or stamp while one runs. A reviewer
-that ends without a report or hits its step cap is **stalled**: interrupt it
+Wait for all configured families; do not aggregate, fix or stamp while one
+runs. A reviewer that ends without a report or hits its step cap is
+**stalled**: interrupt it
 (`opencode api POST /api/session/<id>/interrupt`), record `stalled`, and
 re-dispatch that family alone with `review-round.sh start <issue> <head> --retry
 <family>`. Two stalls for one family: record the gap and put the round to the
@@ -60,8 +67,9 @@ human. A stall is never a silent pass.
 
 Write `.agent/<issue>/reports/review.md`:
 
-1. Round table from `reviews.json` (Round | Head | GLM | HAIKU | Qwen); never
-   claim a pass a report does not name.
+1. Round table from `reviews.json` with one column per configured reviewer
+   family (Round | Head | <families>); never claim a pass a report does not
+   name.
 2. Re-run each blocking Repro at the frozen head; one that no longer reproduces
    is withdrawn. Record recurring false positives with `scripts/gotchas.sh`.
 3. Dedupe by `file:line` + substance within an axis; keep the harshest
@@ -69,7 +77,7 @@ Write `.agent/<issue>/reports/review.md`:
 4. Every blocking finding is fixed or rebutted in the PR with evidence. Intent
    disagreements go to `## Review disagreements` for the human.
 5. A source fix moves the head: close the round `fail`, then open the next round
-   at the new head for all three families.
+   at the new head for all configured families.
 
 ## Gate
 
@@ -79,4 +87,5 @@ bash .agents/pipeline/scripts/gate.sh <issue> review pass \
 ```
 
 `gate.sh` runs `verify-reviews.sh` and closes the round; it refuses `pass` unless
-all three reports name the round and head and only a non-source delta follows.
+every configured family's report names the round and head and only a
+non-source delta follows.

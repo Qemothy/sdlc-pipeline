@@ -19,8 +19,18 @@ jobs:
           sudo apt-get install -y -qq shellcheck jq
       - name: Shell lint
         run: |
-          shellcheck -S warning bin/sdlc scripts/*.sh conformance/run.sh tests/run.sh
-          bash -n bin/sdlc scripts/*.sh conformance/run.sh tests/run.sh
+          shellcheck -S warning bin/sdlc scripts/*.sh conformance/run.sh tests/run.sh packs/node/deps.sh packs/go/deps.sh
+          bash -n bin/sdlc scripts/*.sh conformance/run.sh tests/run.sh packs/node/deps.sh packs/go/deps.sh
+      - name: Python check syntax
+        run: |
+          python3 - checks/_common.py checks/quality-floor checks/security-scan checks/ui-values checks/dep-guard packs/python/deps.sh packs/rust/deps.sh <<'PY'
+          import ast, pathlib, sys
+          for f in sys.argv[1:]:
+              ast.parse(pathlib.Path(f).read_text(encoding="utf-8"), filename=f)
+          print("python syntax: ok")
+          PY
+      - name: Portability lint
+        run: bash scripts/check-portability.sh
       - name: Skill linter
         run: bash scripts/lint-skills.sh
       - name: Doc and reference drift

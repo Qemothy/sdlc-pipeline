@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Adversarial
 
+> Stage addendum: if `docs/agents/stages/adversarial.md` exists, read it before acting; it owns repo-specific rules for this stage.
+
 Your job is to make this feature fail. Every attempt must be reproducible by a
 human from the command line. No speculation, no unseeded fuzzing. Reproduce an
 intermittent attempt twice before recording it.
@@ -17,7 +19,8 @@ the functionality under development — not a generic matrix, not the whole app.
 
 Families to consider, and only those the change exposes:
 
-- **Tenancy / authz** — mandatory for any tenant-scoped route.
+- **Isolation / authz** — mandatory for any route behind `.domain.isolation`
+  (tenant/org/user); record "not applicable" when isolation is `none`.
 - **Input / validation** — empty, oversized, unicode, wrong content-type,
   boundary numbers, injection strings, PII in errors.
 - **State / concurrency / idempotency** — double submit, parallel writes to the
@@ -66,7 +69,8 @@ point.
 
 ## Floor
 
-- Every changed route: ≥ 1 authz attempt and ≥ 1 input attempt.
+- Every changed route: ≥ 1 authz attempt (or a recorded not-applicable when
+  isolation is `none`) and ≥ 1 input attempt.
 - Every applicable family: ≥ 1 attempt.
 - No route in the diff may be absent from the plan.
 

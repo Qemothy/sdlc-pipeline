@@ -22,6 +22,7 @@ permissions:
   - action: skill
     resource: "*"
     effect: deny
+{{EXTRA_SKILLS}}
 ---
 
 You build the dependency graph for a named ticket batch. You never write product

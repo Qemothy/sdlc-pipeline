@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Plan
 
+> Stage addendum: if `docs/agents/stages/plan.md` exists, read it before acting; it owns repo-specific rules for this stage.
+
 Read `.agent/<issue>/intake.md`. Produce the smallest plan that satisfies every
 AC without leaving the tree red between slices.
 
@@ -36,7 +38,7 @@ AC without leaving the tree red between slices.
   deterministic race test, a statechart, or a formal check (property/invariant
   test) — whichever the project can run; a `TLA+`-style spec is a bonus, the
   runnable guard is the requirement.
-- **Domain language.** Use `domain-modeling` when a term is fuzzy or a decision
+- **Domain language.** Use `sdlc-domain-modeling` when a term is fuzzy or a decision
   is hard to reverse (glossary term in `CONTEXT.md`, ADR sparingly). A product
   decision the ticket leaves open is not a ruling: stop and mark the plan
   blocked.
@@ -61,17 +63,21 @@ before implementation; a clean scan says so explicitly.
 
 From the diff the ticket implies, list what the later deep stages must cover:
 
-- routes/endpoints added or changed (authz matrix, contract tests),
-- tables/rows written (tenancy, RLS, migrations),
-- user-visible surfaces (a11y, screenshots, interaction performance: pending
-  feedback, in-place updates, shell-first/navigation timing),
+- routes/endpoints added or changed (authz matrix from `.domain.roles`,
+  contract tests),
+- tables/rows written (isolation boundary from `.domain.isolation`, RLS,
+  migrations),
+- user-visible surfaces (a11y, screenshots, interaction performance by
+  `.rendering`: MPA navigation/response timing or SPA pending feedback/in-place
+  updates),
 - money/credits/time/locale/files/webhooks touched (adversarial families),
 - queries added (N+1, indexes, round-trip/statement bounds; `EXPLAIN ANALYZE`
   before/after required for a query fix),
 - observability surface (logs, metrics, traces, alerts, health — use
   `docs/checklists/observability.md` when the project ships it),
 - architecture guard: does the slice add a dependency across a forbidden module
-  edge (`commands.architecture`), or need `docs/agents/architecture.md` updated?
+  edge (`commands.architecture`), a consumer check in `.agents/checks/*`, or
+  need `docs/agents/architecture.md` updated?
 
 Also list the inputs and conditions the spec is **silent** on that a reasonable
 user would still expect to work — one line each, pinned to the slice whose test
@@ -96,16 +102,17 @@ Write `.agent/<issue>/plan.md`:
 |----|------|
 
 ## Attack surface
-- Authz: <routes × roles>
-- Tenancy: <rows/queries>
+- Authz: <routes × roles (`.domain.roles`)>
+- Isolation: <rows/queries × boundary (`.domain.isolation`)>
 - Families: <of: input, concurrency, money, time/locale, files, limits>
 
 ## Review focus
 - <input or condition the spec is silent on>: <expected behaviour> · owner: Slice <n>
 
 ## Interaction performance
-- <journey → budget → deterministic guard → perf-sample artifact> · see
-  `contracts/interaction-performance.md`; or `None — no UI, data-path, or navigation change`
+- <rendering (mpa/spa/hybrid) → journey → budget → deterministic guard →
+  perf-sample artifact> · see `contracts/interaction-performance.md`; or
+  `None — no UI, data-path, or navigation change`
 
 ## Pre-flight
 | Slices | Shared file/interface | Produces | Consumes | Finding | Ruling |

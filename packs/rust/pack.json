@@ -1,0 +1,62 @@
+{
+  "name": "rust",
+  "description": "Rust source, tests and Cargo.toml dependency extraction.",
+  "paths": {
+    "source": [
+      "**/*.rs"
+    ],
+    "tests": [
+      "**/tests/**"
+    ],
+    "lockfiles": [
+      "**/Cargo.lock"
+    ]
+  },
+  "suppressions": [
+    {
+      "id": "rust.allow",
+      "pattern": "#\\[allow\\("
+    },
+    {
+      "id": "rust.ignore",
+      "pattern": "#\\[ignore\\]"
+    },
+    {
+      "id": "rust.todo",
+      "pattern": "todo!\\(|unimplemented!\\("
+    }
+  ],
+  "assertions": [
+    "assert!|assert_eq!|assert_ne!|assert_matches!"
+  ],
+  "dependency": {
+    "extractor": "packs/rust/deps.sh"
+  },
+  "suggestedCommands": {
+    "static": [
+      {
+        "id": "typecheck",
+        "run": "cargo check --all-targets"
+      },
+      {
+        "id": "lint",
+        "run": "cargo clippy --all-targets -- -D warnings"
+      },
+      {
+        "id": "format",
+        "run": "cargo fmt --check"
+      }
+    ],
+    "unit": {
+      "id": "unit",
+      "run": "cargo test",
+      "targets": "{targets}",
+      "targetsFrom": "rust-crate"
+    },
+    "build": {
+      "id": "build",
+      "run": "cargo build --release"
+    }
+  },
+  "fixture": "conformance/fixtures/stacks/rust"
+}

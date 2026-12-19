@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Core dependency guard: runs stack-pack dependency extractors and applies
+supply-chain policy to the normalized shape {added, removed, upgraded,
+installHooks, manifestsChanged, lockfilesChanged}."""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from _common import (
+    PIPELINE_DIR,
+    ToolingError,
+    emit,
+    load_config,
+    main_wrapper,
+    parse_args,
+    repo_root,
+    resolve_refs,
+)
+
+
+def run_extractor(root: str, extractor: str, base: str, head: str) -> dict:
+    p = Path(extractor)
+    if not p.is_absolute():
+        candidate = PIPELINE_DIR / p
+        p = candidate if candidate.exists() else Path(root) / p
+    if not p.exists():
+        raise ToolingError(f"dependency extractor not found: {extractor}")
+    if not p.stat().st_mode & 0o111:
+        raise ToolingError(f"dependency extractor is not executable: {extractor}")
+    proc = subprocess.run(
+        [str(p), root, base, head], cwd=root, capture_output=True, text=True, check=False
+    )
+    if proc.returncode != 0:
+        raise ToolingError(
+            f"dependency extractor {extractor} failed ({proc.returncode}): {proc.stderr.strip()}"
+        )
+    try:
+        data = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise ToolingError(f"dependency extractor {extractor} printed invalid JSON: {exc}") from exc
+    for key in ("added", "removed", "upgraded", "installHooks"):
+        data.setdefault(key, [])
+    return data
+
+
+def main(argv: list[str]) -> int:
+    root = repo_root()
+    cfg = load_config(root)
+    args = parse_args(argv)
+    base, head = resolve_refs(root, cfg, args)
+
+    quality = cfg.get("quality") or {}
+    allowlist = quality.get("allowlistFile") or ""
+    allowlist_text = ""
+    if allowlist and allowlist != "null":
+        ap = Path(root) / allowlist
+        if ap.exists():
+            allowlist_text = ap.read_text(encoding="utf-8", errors="ignore")
+
+    findings: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(rule: str, file: str, detail: str, line: int = 1) -> None:
+        key = (rule, file + "|" + detail)
+        if key in seen:
+            return
+        seen.add(key)
+        findings.append(
+            {"rule": rule, "file": file, "line": line, "detail": detail, "severity": "error"}
+        )
+
+    extractors = cfg.get("dependencyExtractors") or []
+    all_added: list[dict] = []
+    all_hooks: list[dict] = []
+    for extractor in extractors:
+        data = run_extractor(root, extractor, base, head)
+        added = data.get("added") or []
+        all_added.extend(added)
+        all_hooks.extend(data.get("installHooks") or [])
+        if data.get("lockfilesChanged") and not data.get("manifestsChanged"):
+            add(
+                "lockfile-without-manifest",
+                extractor,
+                f"lockfile changed without a manifest change ({extractor})",
+            )
+
+    by_manifest: dict[str, list[dict]] = {}
+    for entry in all_added:
+        manifest = str(entry.get("manifest") or "")
+        by_manifest.setdefault(manifest, []).append(entry)
+    for manifest, entries in sorted(by_manifest.items()):
+        if len(entries) > 1:
+            add(
+                "bulk-dependency-addition",
+                manifest,
+                f"bulk dependency addition in {manifest} ({len(entries)} packages added)",
+            )
+    if len(all_added) > 1 and len(by_manifest) > 1:
+        add(
+            "bulk-dependency-addition",
+            "multiple manifests",
+            f"bulk dependency addition across manifests ({len(all_added)} packages added)",
+        )
+
+    for hook in all_hooks:
+        name = str(hook.get("name") or "")
+        manifest = str(hook.get("manifest") or "")
+        hooks = " ".join(hook.get("hooks") or [])
+        if name and allowlist_text and name in allowlist_text:
+            continue
+        add(
+            "install-hook",
+            manifest,
+            f"new dependency '{name}' in {manifest} has install hook(s): {hooks} - add to {allowlist} only after human review",
+        )
+
+    return emit(findings)
+
+
+if __name__ == "__main__":
+    main_wrapper(main)

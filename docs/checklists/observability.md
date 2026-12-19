@@ -4,7 +4,7 @@ Apply to any change that adds a request path, background job, integration or
 failure mode. Not a whole-app audit.
 
 - **Logs:** new failure paths log at the right level with structured fields
-  (no PII, no secrets, no tenant ids in public logs); errors are actionable —
+  (no PII, no secrets, no isolation-boundary ids in public logs); errors are actionable —
   what failed, which operation, correlation id.
 - **Metrics:** a new endpoint or job has a counter/latency measure where the
   project already exports metrics; no new metric cardinality from user input.
