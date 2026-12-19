@@ -1,0 +1,26 @@
+{
+  "name": "postgres",
+  "description": "SQL migrations, destructive statements and non-concurrent index detection.",
+  "paths": {
+    "source": [
+      "**/*.sql"
+    ],
+    "migrations": [
+      "**/*.sql",
+      "**/migrations/**",
+      "**/*migration*"
+    ]
+  },
+  "migrations": {
+    "destructive": [
+      "DROP[[:space:]]+(TABLE|COLUMN)",
+      "RENAME[[:space:]]+(COLUMN|TO)",
+      "SET[[:space:]]+NOT[[:space:]]+NULL"
+    ],
+    "nonConcurrentIndex": [
+      "CREATE[[:space:]]+(UNIQUE[[:space:]]+)?INDEX"
+    ]
+  },
+  "suggestedCommands": {},
+  "fixture": "conformance/fixtures/stacks/spa-ts"
+}

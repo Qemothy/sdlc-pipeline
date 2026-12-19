@@ -9,6 +9,8 @@
 #   - stale branches for merged PRs (local and remote-tracking refs)
 #   - expired gotchas (docs/agents/gotchas.md)
 #
+# Path classes and suppression patterns come from the resolved configuration.
+#
 # Usage: housekeeping.sh [--file-issues] [--max-age-days 90]
 set -euo pipefail
 
@@ -23,21 +25,45 @@ while [ $# -gt 0 ]; do
   esac
 done
 command -v jq >/dev/null 2>&1 || { echo "housekeeping: jq is required" >&2; exit 2; }
-base_branch="main"
-[ -f "$manifest" ] && base_branch="$(jq -r '.baseBranch // "main"' "$manifest")"
+# shellcheck source=lib.sh
+source "$root/.agents/pipeline/scripts/lib.sh"
+resolved="$(sdlc_config_resolve)"
+base_branch="$(printf '%s' "$resolved" | jq -r '.baseBranch // "main"')"
 report="$root/.agent/housekeeping.md"
 mkdir -p "$(dirname "$report")"
 
-supp_re='@ts-ignore|@ts-expect-error|@ts-nocheck|eslint-disable|biome-ignore|istanbul ignore|nosemgrep|gitleaks:allow|# noqa|# type: ignore|// *allow\(|pytest\.mark\.skip|unittest\.skip|#pragma: no cover'
+mapfile -t source_pats < <(printf '%s' "$resolved" | jq -r '.paths.source[]?')
+mapfile -t supp_pats < <(printf '%s' "$resolved" | jq -r '.suppressions[]?.pattern')
+
+supp_files=()
+if [ "${#source_pats[@]}" -gt 0 ]; then
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    if sdlc_matches_any "$f" "${source_pats[@]}"; then
+      supp_files+=("$f")
+    fi
+  done < <(git -C "$root" ls-files)
+fi
+
+supp_hits=""
+if [ "${#supp_pats[@]}" -gt 0 ] && [ "${#supp_files[@]}" -gt 0 ]; then
+  supp_re="$(printf '%s\n' "${supp_pats[@]}" | paste -sd '|' -)"
+  supp_hits="$(cd "$root" && printf '%s\0' "${supp_files[@]}" | xargs -0 grep -En -e "$supp_re" 2>/dev/null || true)"
+fi
+supp_count="$(printf '%s\n' "$supp_hits" | grep -c . || true)"
 
 {
   printf '# Housekeeping report — %s\n\n' "$(date -u +%F)"
   printf 'Read-only. Nothing in the repository was changed.\n\n'
-  printf '## Suppressions to re-audit (%s)\n\n' "$(grep -rEc "$supp_re" "$root" --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' --include='*.py' --include='*.go' --include='*.sql' --exclude-dir='.git' --exclude-dir='node_modules' --exclude-dir='.agent' --exclude-dir='.agents' 2>/dev/null | awk -F: '{s+=$NF} END{print s+0}')"
-  grep -rEn "$supp_re" "$root" --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' --include='*.py' --include='*.go' --include='*.sql' --exclude-dir='.git' --exclude-dir='node_modules' --exclude-dir='.agent' --exclude-dir='.agents' 2>/dev/null | sed "s#^$root/##" | sed -E 's/^([^:]+:[0-9]+):.*/  - \1/' | head -200 || true
+  printf '## Suppressions to re-audit (%s)\n\n' "$supp_count"
+  if [ -n "$supp_hits" ]; then
+    printf '%s\n' "$supp_hits" | sed -E 's/^([^:]+:[0-9]+):.*/  - \1/' | head -200
+  else
+    printf 'None.\n'
+  fi
   printf '\n## Outdated dependencies\n\n'
   if [ -f "$manifest" ]; then
-    cmd="$(jq -r '.commands.dependencyAudit // empty' "$manifest")"
+    cmd="$(sdlc_command_run dependencyAudit 2>/dev/null || true)"
     if [ -n "$cmd" ]; then
       printf '```text\n'
       (cd "$root" && bash -c "$cmd") 2>&1 | head -60 || true
@@ -60,7 +86,6 @@ supp_re='@ts-ignore|@ts-expect-error|@ts-nocheck|eslint-disable|biome-ignore|ist
 echo "housekeeping: wrote ${report#"$root"/}"
 
 if [ "$file_issues" -eq 1 ] && [ -x "$root/.agents/pipeline/bin/sdlc" ]; then
-  supp_count="$(grep -rEc "$supp_re" "$root" --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' --include='*.py' --include='*.go' --include='*.sql' --exclude-dir='.git' --exclude-dir='node_modules' --exclude-dir='.agent' --exclude-dir='.agents' 2>/dev/null | awk -F: '{s+=$NF} END{print s+0}')"
   title="Housekeeping: re-audit ${supp_count} suppressions"
   existing="$(SDLC_ROOT="$root" "$root/.agents/pipeline/bin/sdlc" tickets list --state open --json 2>/dev/null | jq -r --arg t "$title" '.tickets[]? | select(.title == $t) | .id' 2>/dev/null || true)"
   if [ -n "$existing" ]; then

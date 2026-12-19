@@ -1,43 +1,23 @@
 # Adapter contract
 
-The pipeline never talks to a provider directly. Skills call stable verbs
-through the `sdlc` dispatcher:
-
-```sh
-.agents/pipeline/bin/sdlc <capability> <verb> [arguments...]
-```
-
-The dispatcher resolves `<capability>` to a concrete, consumer-owned
-executable:
-
-1. `.adapters.<capability>` in `.agents/sdlc.json`, when present (a path
-   relative to the repository root, or an absolute path).
-2. Otherwise `.agents/adapters/<capability>` in the consumer repository.
-
-The pipeline repository ships **no concrete provider implementation**. Every
-consumer supplies its own executables — any language, any provider. The
-dispatcher never falls back to a stub or a hidden default.
+Skills never talk to a provider; they call
+`.agents/pipeline/bin/sdlc <capability> <verb> [arguments...]`. The dispatcher
+resolves the capability to `.adapters.<capability>` in `.agents/sdlc.json`
+(relative to repo root or absolute), else `.agents/adapters/<capability>` in the
+consumer repo. No provider code ships with the pipeline and there is no stub or
+hidden fallback.
 
 ## Process rules
 
-- Arguments are passed through unchanged after `<capability>`.
-- Structured commands print **one JSON value to stdout** and nothing else.
-  Diagnostics belong on stderr.
-- Exit codes:
-  - `0` — success.
-  - `1` — a valid request with a negative domain outcome (not found, cannot
-    retarget, not ready yet).
-  - `2` — usage, contract, configuration, or tooling failure.
-  - `3` — the operation is recognized but unsupported by this adapter.
-- Every adapter implements:
-
-```sh
-sdlc <capability> capabilities --json
-```
-
-  printing `{"capabilities":["..."]}`. Capabilities are the verb or feature
-  names this adapter implements. The dispatcher's `doctor` refuses a missing
-  required capability; optional capabilities have documented fallbacks.
+- Arguments pass through unchanged after `<capability>`.
+- Structured commands print **one JSON value to stdout**; diagnostics go to
+  stderr.
+- Exit codes: `0` success; `1` valid request with a negative domain outcome
+  (not found, not ready, cannot retarget); `2` usage, contract, config or
+  tooling failure; `3` recognized but unsupported.
+- Every adapter implements `capabilities --json`, printing
+  `{"capabilities":["..."]}`. `doctor` refuses a missing required capability;
+  optional capabilities have the fallbacks below.
 
 ## Capabilities
 
@@ -72,10 +52,8 @@ Provider-agnostic Ticket JSON:
 }
 ```
 
-`id` values are strings in the contract; adapters may serialize numeric ids as
-strings (`"12"`). `blocked_by` is optional. `state` is `open` or `closed`.
-
-Required capabilities: `view`, `comment`, `label`.
+`id` values are strings; `blocked_by` is optional; `state` is `open` or
+`closed`. Required: `view`, `comment`, `label`.
 
 ### `codehost`
 
@@ -90,6 +68,7 @@ Git server / landing operations.
 | `pr ready <number>` / `pr ready <number> --undo` | — | none |
 | `pr retarget <number> --base <branch>` | — | none |
 | `pr close <number>` | — | none (optional) |
+| `pr label <number> --add <label>` / `--remove <label>` | repeatable | none (optional; used by `flag-for-human` governance to add `needs-human-rules-review`) |
 
 Pull request JSON:
 
@@ -105,13 +84,9 @@ Pull request JSON:
 }
 ```
 
-`state` is `open`, `closed`, or `merged`. `mergeable` is `mergeable`,
-`conflicting`, or `unknown`.
-
-Required capabilities: `pr.view`, `pr.create`, `pr.edit`, `pr.ready`,
-`pr.retarget`.
-
-The pipeline only ever asks a human to merge; `codehost` never merges, enables
+`state` is `open`, `closed`, or `merged`; `mergeable` is `mergeable`,
+`conflicting`, or `unknown`. Required: `pr.view`, `pr.create`, `pr.edit`,
+`pr.ready`, `pr.retarget`. The codehost adapter never merges, enables
 auto-merge, or deletes branches.
 
 ### `ci`
@@ -120,21 +95,20 @@ Continuous integration / preview workflow operations.
 
 | Verb | Arguments | Output |
 | --- | --- | --- |
-| `capabilities --json` | — | `{"capabilities":[...]}` |
-| `checks <pr> --json` | — | `{"checks":[{"name":"preview/deploy","state":"success","link":"..."}]}` |
+| `capabilities --json` | — | `{"capabilities":[...], "triggerModel":"on-push|on-ready|manual"}` |
+| `checks <pr> --json` | — | `{"checks":[{"name":"preview/deploy","state":"success","head":"<sha>","link":"..."}]}` |
 | `trigger <pr>` | — | none (starts or refreshes the CI/preview run for the current head) |
 | `rerun <run-id> [--failed]` | — | none (optional) |
 
 Normalized check states: `success`, `pending`, `failure`, `skipped`,
-`neutral`, `cancelled`, `error`, `unknown`. An adapter returns an empty list
-while no checks exist yet; a tooling failure exits `2`.
+`neutral`, `cancelled`, `error`, `unknown`. Each check **must** carry the `head`
+SHA it ran on; a stale green check fails the preview wait. Empty list while no
+checks exist; tooling failure exits `2`. Required: `checks`, `trigger`.
 
-Required capabilities: `checks`, `trigger`.
-
-`trigger` is how the pipeline requests a fresh run at the current head. On
-GitHub it maps to the `draft -> ready` (or `ready -> draft -> ready`)
-transition that produces `ready_for_review`; on another provider it triggers
-that provider's pipeline directly.
+`capabilities --json` also declares `triggerModel`: `on-push` (a push starts CI;
+`trigger` requests a rerun at the current head), `on-ready` (GitHub default:
+`trigger` performs the draft↔ready transition), or `manual`. Logical preview
+check names map to provider names with `environment.checkMap`.
 
 ### `environment`
 
@@ -143,20 +117,27 @@ Per-ticket ephemeral preview environments.
 | Verb | Arguments | Output |
 | --- | --- | --- |
 | `capabilities --json` | — | `{"capabilities":[...]}` |
-| `provision <pr> [--head <sha>] --json` | — | `{"url":"https://..."}` |
-| `url <pr> --json` | — | `{"url":"https://..."}` |
+| `provision <pr> [--head <sha>] --json` | — | `{"url":"https://..."}` or `{"base":"https://...","hosts":{...},"actors":[...]}` |
+| `url <pr> --json` | — | same shape as `provision`; `base` is used when present, else `url` |
 | `seed <pr>` | — | Seeded state; exits non-zero on failure |
 | `wait-healthy <url> [--timeout <seconds>]` | — | Health payload JSON; exits non-zero when unhealthy |
 | `logs <pr>` | — | Text logs on stdout |
 | `teardown <pr>` | — | none; exits non-zero if cleanup cannot be proven |
+| `lease <pr>` | — | none (required when `environment.tier=leased`) |
+| `release <pr>` | — | none (required when `environment.tier=leased`) |
+| `access <pr> [--host <name>] --json` | — | optional `{"headers":{...}}` or `{"proxy":"http://..."}` for gated previews (Access/basic auth) |
 
-Required capabilities: `provision`, `url`, `seed`, `wait-healthy`, `logs`,
-`teardown`.
+Required: `provision`, `url`, `seed`, `wait-healthy`, `logs`, `teardown`; for
+`tier=leased` also `lease`/`release`; for `tier=none` the adapter is optional.
 
-The preview contract in the consumer's `docs/agents/preview-contract.md`
-(overriding `.agents/pipeline/templates/docs/agents/preview-contract.md`)
-defines what "seeded" and "healthy" mean for that project. Preview data is
-synthetic only; the pipeline never promotes a preview to production.
+`url`/`provision` return `hosts` (logical host name → URL) and `actors`
+(`{role, user, host?, secretRef?}`, no secrets) when the app is host-based or
+has several seeded actors. `wait-healthy` prints non-sensitive identity fields:
+`{"env":"preview","head":"<sha>","seedMarker":"...","providerModes":{...}}`
+(`check-preview-health.sh` validates them and compares `head` with the ticket
+head). The consumer's `docs/agents/preview-contract.md` (overriding the pipeline
+template) defines what "seeded" and "healthy" mean. Preview data is synthetic
+only.
 
 ## Optional capabilities and fallbacks
 
@@ -166,13 +147,18 @@ synthetic only; the pipeline never promotes a preview to production.
 | `tickets.dependencies` / `blocked_by` | The planner agent's graph is authoritative; the ticket body's `Blocked by:` declaration is recorded by the planner. |
 | `tickets.comment` / `tickets.label` | Required — a tracker without them cannot run the pipeline. |
 | `codehost.pr.retarget` | Required for stacked batches; a consumer that refuses it cannot stack children. |
+| `codehost.pr.label` | `flag-for-human` governance prints the label to apply manually when the adapter lacks `pr.label`. |
+| `environment.access` | Smoke/browser agents navigate the preview directly when no gated access helper is supplied. |
 | `ci.rerun` | Infrastructure retries are done manually in the provider UI and recorded as evidence; the gate still applies. |
+
+## Check plugins
+
+Deterministic checks follow `contracts/checks.md`; `sdlc check run` executes
+core, pack and `.agents/checks/*` executables.
 
 ## Dispatcher guarantees
 
-- Missing or non-executable adapter → clear stderr message, exit `2`.
-- Unknown capability → exit `2`.
-- `sdlc doctor` checks every required capability, every required verb, model
-  diversity, manifest shape, doc defaults, and agent rendering drift.
-- `sdlc adapter test` checks the capability declaration of every configured
-  adapter.
+- Missing/non-executable adapter or unknown capability → stderr message, exit `2`.
+- `sdlc doctor` checks required capabilities/verbs, model diversity, manifest
+  shape, doc defaults and agent rendering drift.
+- `sdlc adapter test` checks each configured adapter's capability declaration.

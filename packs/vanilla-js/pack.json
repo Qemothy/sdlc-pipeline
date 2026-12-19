@@ -1,0 +1,23 @@
+{
+  "name": "vanilla-js",
+  "description": "Static browser JavaScript and stylesheet UI files (server-rendered apps).",
+  "paths": {
+    "source": [
+      "**/*.js",
+      "**/*.css"
+    ],
+    "ui": [
+      "**/static/**/*.js",
+      "**/static/**/*.css",
+      "**/public/**/*.js",
+      "**/public/**/*.css"
+    ]
+  },
+  "suppressions": [
+    {
+      "id": "javascript.stub",
+      "pattern": "throw new Error\\([^)]*Not implemented|catch[[:space:]]*(\\([^)]*\\))?[[:space:]]*\\{[[:space:]]*\\}"
+    }
+  ],
+  "fixture": "conformance/fixtures/stacks/django"
+}

@@ -353,6 +353,270 @@ assert_contains "wait-for-preview reports the docs-only skip" "$out" "docs-only"
 out="$(cd "$repo" && CI_STUB_MODE=pending PREVIEW_INTERVAL_SECONDS=1 timeout 20 bash .agents/pipeline/scripts/wait-for-preview.sh 7 1 2>&1)"; code=$?
 assert_eq "wait-for-preview times out on pending checks" "$code" 2
 
+
+# ---------- stack packs and portability ----------
+new_stack_repo() {
+  local name="$1" fixture="$2" jqfilter="${3:-}"
+  local dir="$tmp/$name"
+  rm -rf "$dir"
+  mkdir -p "$dir/.agents" "$dir/.opencode"
+  cp -a "$pipeline/conformance/fixtures/stacks/$fixture/." "$dir/"
+  git -C "$dir" init -q
+  git -C "$dir" config user.email test@example.test
+  git -C "$dir" config user.name Test
+  ln -s "$pipeline" "$dir/.agents/pipeline"
+  cp "$pipeline/templates/sdlc.example.json" "$dir/.agents/sdlc.json"
+  if [ -n "$jqfilter" ]; then
+    jq "$jqfilter" "$dir/.agents/sdlc.json" > "$dir/.agents/sdlc.json.tmp" && mv "$dir/.agents/sdlc.json.tmp" "$dir/.agents/sdlc.json"
+  fi
+  printf 'node_modules\n.agent\n__pycache__\n' > "$dir/.gitignore"
+  git -C "$dir" add -A
+  git -C "$dir" commit -qm base
+  printf '%s' "$dir"
+}
+
+repo="$(new_stack_repo django-delta django '.stack.packs = ["python","django","vanilla-js","postgres"]')"
+(cd "$repo" && printf '\n    def test_more(self):\n        self.assertEqual(1, 1)\n' >> app/tests/test_views.py && git add -A && git commit -qm test)
+assert_eq "delta test-only for Django test layout" "$(cd "$repo" && delta_kind HEAD~1 HEAD)" "test-only"
+(cd "$repo" && printf 'more\n' >> docs/adr/0001-initial.md && git add -A && git commit -qm docs)
+assert_eq "delta docs-only for configured markdown" "$(cd "$repo" && delta_kind HEAD~1 HEAD)" "docs-only"
+
+repo="$(new_stack_repo django-mig django '.stack.packs = ["python","django","vanilla-js","postgres"]')"
+(cd "$repo" && printf 'from django.db import migrations\n\nclass Migration:\n    operations = [migrations.RemoveField(model_name="Visit", name="title")]\n' > app/migrations/0002_remove.py && git add -A && git commit -qm mig)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/quality-scan.sh HEAD~1 2>&1)"; code=$?
+assert_eq "Django pack flags RemoveField migration" "$code" 1
+assert_contains "Django destructive migration location" "$out" "destructive-migration app/migrations/0002_remove.py:4"
+
+repo="$(new_stack_repo django-ui django '.stack.packs = ["python","django","vanilla-js","postgres"]')"
+(cd "$repo" && printf '<div style="color:#ff0000;padding:13px">x</div>\n' >> app/templates/visit.html && printf 'root.style.color = "#00ff00";\n' >> app/static/js/chat.js && git add -A && git commit -qm ui)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/ui-values.sh HEAD~1 2>&1)"; code=$?
+assert_eq "ui-values scans Django templates and static JS" "$code" 1
+assert_contains "ui-values flags Django template" "$out" "app/templates/visit.html"
+assert_contains "ui-values flags static JS" "$out" "app/static/js/chat.js"
+
+repo="$(new_stack_repo django-noqa django '.stack.packs = ["python","django","vanilla-js","postgres"] | .quality.allowedSuppressions = [{"id":"python.noqa","allow":["PLC0415"],"requireComment":true}]')"
+(cd "$repo" && printf '# noqa: PLC0415  # deliberate circular import\n' >> app/tests/test_views.py && git add -A && git commit -qm allowed)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/quality-scan.sh HEAD~1 2>&1)"; code=$?
+assert_eq "quality-scan allows justified configured noqa code" "$code" 0
+(cd "$repo" && printf '# noqa: PLC0415\n' >> app/tests/test_views.py && git add -A && git commit -qm missing-comment)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/quality-scan.sh HEAD~1 2>&1)"; code=$?
+assert_eq "quality-scan requires a comment for allowed noqa" "$code" 1
+repo="$(new_stack_repo django-noqa-deny django '.stack.packs = ["python","django","vanilla-js","postgres"]')"
+(cd "$repo" && printf '# noqa: PLC0415\n' >> app/tests/test_views.py && git add -A && git commit -qm denied)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/quality-scan.sh HEAD~1 2>&1)"; code=$?
+assert_eq "quality-scan still flags unconfigured noqa" "$code" 1
+
+repo="$(new_stack_repo django-deps django '.stack.packs = ["python","django","vanilla-js","postgres"]')"
+(cd "$repo" && printf '[project]\nname = "fixture-django"\nversion = "0.1.0"\nrequires-python = ">=3.12"\ndependencies = ["django~=6.0", "requests~=2.33.0", "pytest~=8.0"]\n' > pyproject.toml && git add -A && git commit -qm deps)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/dep-guard.sh HEAD~1 2>&1)"; code=$?
+assert_eq "python extractor flags bulk dependency addition" "$code" 1
+assert_contains "python dep-guard names pyproject" "$out" "bulk dependency addition in pyproject.toml"
+repo="$(new_stack_repo django-lock django '.stack.packs = ["python","django","vanilla-js","postgres"]')"
+(cd "$repo" && printf '# lock refresh\n' >> uv.lock && git add -A && git commit -qm lock)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/dep-guard.sh HEAD~1 2>&1)"; code=$?
+assert_eq "python extractor flags lockfile without manifest" "$code" 1
+assert_contains "python lockfile rule" "$out" "lockfile changed without a manifest change"
+repo="$(new_stack_repo django-one-dep django '.stack.packs = ["python","django","vanilla-js","postgres"]')"
+(cd "$repo" && printf '[project]\nname = "fixture-django"\nversion = "0.1.0"\nrequires-python = ">=3.12"\ndependencies = ["django~=6.0", "requests~=2.33.0"]\n' > pyproject.toml && git add -A && git commit -qm dep)
+(cd "$repo" && bash .agents/pipeline/scripts/dep-guard.sh HEAD~1 >/dev/null 2>&1); code=$?
+assert_eq "python extractor allows one dependency change" "$code" 0
+
+repo="$(new_stack_repo spa-ts spa-ts)"
+(cd "$repo" && printf 'export const Btn = () => <div style={{color:"#ff0000"}} />\n' >> src/Button.tsx && git add -A && git commit -qm ui)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/ui-values.sh HEAD~1 2>&1)"; code=$?
+assert_eq "ui-values still scans TSX SPA fixture" "$code" 1
+(cd "$repo" && printf '\nit("more", () => { expect(1).toBe(1); });\n' >> tests/button.test.ts && git add -A && git commit -qm test)
+assert_eq "delta test-only for TS SPA test layout" "$(cd "$repo" && delta_kind HEAD~1 HEAD)" "test-only"
+
+repo="$(new_stack_repo go-deps go '.stack.packs = ["go"]')"
+(cd "$repo" && printf 'module example.test/fixture\n\ngo 1.22\n\nrequire (\n\texample.com/a v1.0.0\n\texample.com/b v1.0.0\n\texample.com/c v1.0.0\n\texample.com/d v1.0.0\n)\n' > go.mod && git add -A && git commit -qm deps)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/dep-guard.sh HEAD~1 2>&1)"; code=$?
+assert_eq "go extractor flags bulk dependency addition" "$code" 1
+assert_contains "go dep-guard names go.mod" "$out" "bulk dependency addition in go.mod"
+
+repo="$(new_stack_repo rust-deps rust '.stack.packs = ["rust"]')"
+(cd "$repo" && printf '[package]\nname = "fixture"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\nserde = "1.0"\nregex = "1.0"\nclap = "4.0"\n' > Cargo.toml && git add -A && git commit -qm deps)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/dep-guard.sh HEAD~1 2>&1)"; code=$?
+assert_eq "rust extractor flags bulk dependency addition" "$code" 1
+assert_contains "rust dep-guard names Cargo.toml" "$out" "bulk dependency addition in Cargo.toml"
+
+# consumer check plugin + sdlc check run
+repo="$(new_repo check-plugin)"
+mkdir -p "$repo/.agents/checks"
+cat > "$repo/.agents/checks/no-todo" <<'STUB'
+#!/usr/bin/env bash
+if grep -q TODO src/a.ts 2>/dev/null; then
+  printf '%s\n' '{"findings":[{"rule":"no-todo","file":"src/a.ts","line":1,"severity":"error"}]}'
+  exit 1
+fi
+printf '%s\n' '{"findings":[]}'
+STUB
+chmod +x "$repo/.agents/checks/no-todo"
+(cd "$repo" && printf '// TODO fix\nexport const a = 1\n' > src/a.ts && git add -A && git commit -qm todo)
+out="$(cd "$repo" && .agents/pipeline/bin/sdlc check run --stage full --only no-todo --base HEAD~1 --head HEAD 2>&1)"; code=$?
+assert_eq "check run runs a consumer check plugin" "$code" 1
+assert_contains "check run aggregates plugin findings" "$out" '"rule":"no-todo"'
+
+# governance flag-for-human
+repo="$(new_repo governance)"
+(cd "$repo" && printf 'Rules.\n' > AGENTS.md && git add -A && git commit -qm rules)
+(cd "$repo" && jq '.governance.ruleEdits = "flag-for-human"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && git add -A && git commit -qm gov)
+(cd "$repo" && printf 'More rules.\n' >> AGENTS.md && git add -A && git commit -qm edit)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/quality-scan.sh HEAD~1 2>&1)"; code=$?
+assert_eq "flag-for-human does not fail the floor on rule edits" "$code" 0
+assert_contains "flag-for-human names the rule edit for review" "$out" "rule-edit-for-review AGENTS.md:1"
+
+# reviewer list, extra skills, verify-reviews
+repo="$(new_repo reviewers-custom)"
+(cd "$repo" && jq '.models.reviewers = [{"name":"alpha","model":"review-a/model-a"},{"name":"beta","model":"review-b/model-b"}] | .models.minReviewers = 2 | .agents.extraSkills = ["repo-skill"]' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+mkdir -p "$repo/.agents/adapters" "$repo/docs/agents"
+cp -a "$pipeline/conformance/fixtures/adapters/." "$repo/.agents/adapters/"
+rm -rf "$repo/.opencode/agents"
+(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null)
+assert_eq "render-agents renders arbitrary reviewer names" "$(ls "$repo/.opencode/agents"/reviewer-*.md 2>/dev/null | wc -l | tr -d ' ')" "2"
+assert_contains "render-agents includes extra skills in implementer" "$(cat "$repo/.opencode/agents/implementer.md")" 'resource: "repo-skill"'
+assert_contains "render-agents includes custom reviewer subagents" "$(cat "$repo/.opencode/agents/implementer.md")" 'resource: "reviewer-alpha"'
+assert_contains "render-agents includes second custom reviewer subagent" "$(cat "$repo/.opencode/agents/implementer.md")" 'resource: "reviewer-beta"'
+stubbin="$repo/.stubbin"; mkdir -p "$stubbin"; printf '#!/bin/sh\nexit 0\n' > "$stubbin/bun"; chmod +x "$stubbin/bun"
+(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor >/dev/null 2>&1); code=$?
+assert_eq "doctor accepts custom reviewer list and extra skills" "$code" 0
+head="$(git -C "$repo" rev-parse HEAD)"; short="${head:0:7}"
+mkdir -p "$repo/.agent/1/reports"
+jq -n --arg h "$head" '{issue:1,rounds:[{round:1,kind:"initial",base:$h,head:$h,status:"pass",reports:{alpha:"reports/review-alpha.md",beta:"reports/review-beta.md"}}]}' > "$repo/.agent/1/reviews.json"
+for f in alpha beta; do printf '**Reviewer:** %s **Status:** pass\n**Round:** 1\n**Head:** %s\n' "$f" "$head" > "$repo/.agent/1/reports/review-$f.md"; done
+printf 'Round | Head\n1 | %s\n' "$short" > "$repo/.agent/1/reports/review.md"
+(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" >/dev/null 2>&1); code=$?
+assert_eq "verify-reviews accepts the configured two families" "$code" 0
+
+# preview health and wait-for-preview checkMap/head
+repo="$(new_repo health)"
+mkdir -p "$repo/.agents/adapters"
+cat > "$repo/.agents/adapters/environment" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  capabilities) printf '%s\n' '{"capabilities":["provision","url","seed","wait-healthy","logs","teardown"]}' ;;
+  url) printf '%s\n' '{"base":"https://preview.example.test","hosts":{"clinic1":"https://c1.preview.example.test"},"actors":[]}' ;;
+  wait-healthy) printf '{"env":"preview","head":"%s","seedMarker":"seed-1","providerModes":{"ai":"mock"}}\n' "${STUB_HEAD:-}" ;;
+  *) exit 2 ;;
+esac
+STUB
+chmod +x "$repo/.agents/adapters/environment"
+head="$(git -C "$repo" rev-parse HEAD)"
+(cd "$repo" && STUB_HEAD="$head" bash .agents/pipeline/scripts/check-preview-health.sh 7 --expected-head "$head" >/dev/null 2>&1); code=$?
+assert_eq "preview health accepts valid identity payload" "$code" 0
+(cd "$repo" && STUB_HEAD="0000000000000000000000000000000000000000" bash .agents/pipeline/scripts/check-preview-health.sh 7 --expected-head "$head" >/dev/null 2>&1); code=$?
+assert_eq "preview health rejects stale head" "$code" 1
+
+repo="$(new_repo preview-map)"
+(cd "$repo" && jq '.environment.checks = ["preview/deploy"] | .environment.checkMap = {"preview/deploy":"Preview / deploy"}' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && git add -A && git commit -qm map)
+head="$(git -C "$repo" rev-parse HEAD)"
+mkdir -p "$repo/.agents/adapters"
+cat > "$repo/.agents/adapters/ci" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  capabilities) printf '%s\n' '{"capabilities":["checks","trigger"],"triggerModel":"on-push"}' ;;
+  checks) printf '{"checks":[{"name":"Preview / deploy","state":"success","head":"%s"}]}\n' "${STUB_HEAD:-}" ;;
+  *) exit 2 ;;
+esac
+STUB
+cat > "$repo/.agents/adapters/environment" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  capabilities) printf '%s\n' '{"capabilities":["provision","url","seed","wait-healthy","logs","teardown"]}' ;;
+  url) printf '%s\n' '{"base":"https://preview.example.test"}' ;;
+  *) exit 2 ;;
+esac
+STUB
+chmod +x "$repo/.agents/adapters/ci" "$repo/.agents/adapters/environment"
+out="$(cd "$repo" && STUB_HEAD="$head" PREVIEW_INTERVAL_SECONDS=0 timeout 20 bash .agents/pipeline/scripts/wait-for-preview.sh 7 5 2>&1)"; code=$?
+assert_eq "wait-for-preview maps logical check names" "$code" 0
+assert_contains "wait-for-preview prints base URL" "$out" "https://preview.example.test"
+out="$(cd "$repo" && STUB_HEAD="deadbeefdeadbeefdeadbeefdeadbeefdeadbeef" PREVIEW_INTERVAL_SECONDS=0 timeout 20 bash .agents/pipeline/scripts/wait-for-preview.sh 7 5 2>&1)"; code=$?
+assert_eq "wait-for-preview rejects a stale-head green check" "$code" 1
+assert_contains "wait-for-preview reports stale check" "$out" "STALE"
+
+# profiles and tier none
+repo="$(new_repo profile-library)"
+(cd "$repo" && jq '.profile = "library"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 preview skip --reason "profile=library; no preview environment" >/dev/null 2>&1); code=$?
+assert_eq "library profile allows a reasoned preview skip" "$code" 0
+(cd "$repo" && mkdir -p .agent/1/reports && printf 'u\n' > .agent/1/reports/ux.md && bash .agents/pipeline/scripts/gate.sh 1 ux pass --artifact .agent/1/reports/ux.md >/dev/null 2>&1); code=$?
+assert_eq "library profile disables UX gate by default" "$code" 1
+
+# init + config resolve/explain
+repo="$tmp/init-repo"; rm -rf "$repo"; mkdir -p "$repo/.agents"; git -C "$repo" init -q
+ln -s "$pipeline" "$repo/.agents/pipeline"
+(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc init --packs python,django --profile web-app >/dev/null 2>&1); code=$?
+assert_eq "sdlc init writes a manifest" "$code" 0
+assert_eq "sdlc init selects the requested packs" "$(jq -c '.stack.packs' "$repo/.agents/sdlc.json")" '["python","django"]'
+assert_contains "sdlc init scaffolds suggested commands" "$(jq -r '.commands.static[].id' "$repo/.agents/sdlc.json")" "django-check"
+assert_eq "config resolve merges pack path patterns" "$(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc config resolve | jq -r '.paths.tests | map(select(. == "**/test_*.py")) | length')" "1"
+assert_contains "config explain names pack sources" "$(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc config explain .paths.tests | jq -c .sources)" "pack:python"
+
+# evidence command id/category
+repo="$(new_repo evidence)"
+mkdir -p "$repo/.agent/1/evidence"
+(cd "$repo" && bash .agents/pipeline/scripts/evidence.sh 1 unit-run --category unit --command-id unit -- bash -c 'exit 0' >/dev/null 2>&1); code=$?
+assert_eq "evidence records category and command id" "$code" 0
+assert_eq "evidence manifest keeps command category" "$(jq -r 'select(.category=="unit" and .commandId=="unit") | .category' "$repo/.agent/1/evidence/manifest.jsonl")" "unit"
+
+# portability lint
+out="$(bash "$pipeline/scripts/check-portability.sh" "$pipeline" 2>&1)"; code=$?
+assert_eq "portability lint passes on pipeline core" "$code" 0
+ptmp="$tmp/portbad"; mkdir -p "$ptmp/scripts"; printf 'echo foo.py\n' > "$ptmp/scripts/bad.sh"
+out="$(bash "$pipeline/scripts/check-portability.sh" "$ptmp" 2>&1)"; code=$?
+assert_eq "portability lint flags hardcoded extension" "$code" 1
+assert_contains "portability lint names file and line" "$out" "scripts/bad.sh:1"
+
+# pre-push hook runs the local aggregate check and is executable
+assert_eq "pre-push hook is executable" "$([ -x "$pipeline/.githooks/pre-push" ] && echo yes)" "yes"
+assert_contains "pre-push hook runs bin/check.sh" "$(cat "$pipeline/.githooks/pre-push")" 'bin/check.sh'
+
+# stage addenda are owned once by the implementer agent prompt
+grep -q 'docs/agents/stages/<stage>.md' "$pipeline/agents/implementer.md" \
+  || missing_addenda=yes
+assert_eq "implementer prompt references the optional stage addenda" "${missing_addenda:-}" ""
+
+# governance flag-for-human handoff labeling
+repo="$(new_repo gov-label)"
+git -C "$repo" branch -M main >/dev/null 2>&1 || true
+(cd "$repo" && printf 'Rules.\n' > AGENTS.md && git add -A && git commit -qm rules)
+(cd "$repo" && git switch -qc ticket/1 && jq '.governance.ruleEdits = "flag-for-human"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && git add -A && git commit -qm gov)
+(cd "$repo" && printf 'More rules.\n' >> AGENTS.md && git add -A && git commit -qm edit)
+mkdir -p "$repo/.agents/adapters" "$repo/.agent/1/reports"
+cat > "$repo/.agents/adapters/codehost" <<'STUB'
+#!/usr/bin/env bash
+if [ "${1:-}" = "pr" ] && [ "${2:-}" = "label" ]; then
+  printf '%s\n' "$*" >> .agent/1/label.log
+  exit 0
+fi
+exit 2
+STUB
+chmod +x "$repo/.agents/adapters/codehost"
+(cd "$repo" && printf '{"status":"running","pr":7,"startedAt":"2026-01-01T00:00:00Z"}\n' > .agent/1/run.json && printf '{}\n' > .agent/1/reports/gates.json && bash .agents/pipeline/scripts/verify-handoff.sh 1 >/dev/null 2>&1 || true)
+assert_contains "flag-for-human handoff labels the PR" "$(cat "$repo/.agent/1/label.log" 2>/dev/null || true)" "needs-human-rules-review"
+
+# leased environment requires lease/release capabilities in doctor
+repo="$(new_repo leased)"
+mkdir -p "$repo/.agents/adapters" "$repo/docs/agents"
+cp -a "$pipeline/conformance/fixtures/adapters/." "$repo/.agents/adapters/"
+(cd "$repo" && jq '.environment.tier = "leased"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+stubbin="$repo/.stubbin"; mkdir -p "$stubbin"; printf '#!/bin/sh\nexit 0\n' > "$stubbin/bun"; chmod +x "$stubbin/bun"
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "leased tier requires lease/release adapter capabilities" "$out" "missing required capabilities: lease release"
+
+# every pack references an existing fixture repository
+missing_fixtures=""
+for pack in "$pipeline"/packs/*/pack.json; do
+  name="$(basename "$(dirname "$pack")")"
+  fixture="$(jq -r '.fixture // empty' "$pack")"
+  if [ -z "$fixture" ] || [ ! -d "$pipeline/$fixture" ]; then
+    missing_fixtures+="$name "
+  fi
+done
+assert_eq "every stack pack points at an existing fixture repo" "$missing_fixtures" ""
+
 # ---------- pipeline repo static checks ----------
 bash "$pipeline/scripts/lint-skills.sh" "$pipeline" >/dev/null 2>&1; code=$?
 assert_eq "lint-skills passes on pipeline repo" "$code" 0

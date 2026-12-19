@@ -2,6 +2,9 @@
   "version": 1,
   "profile": "web-app",
   "baseBranch": "main",
+  "rendering": "spa",
+  "stack": { "packs": ["typescript", "node", "react-spa", "postgres"] },
+  "domain": { "isolation": "tenant", "roles": [] },
   "docs": {
     "agents": "docs/agents",
     "specs": ["docs"],
@@ -10,17 +13,24 @@
   },
   "commands": {
     "install": "bun install",
-    "typecheck": "bun run typecheck",
-    "lint": "bun run lint",
+    "static": [
+      { "id": "typecheck", "run": "bun run typecheck" },
+      { "id": "lint", "run": "bun run lint" },
+      { "id": "format", "run": "bun run format:check" }
+    ],
     "lintChanged": "bun run lint",
-    "formatCheck": "bun run format:check",
-    "build": "bun run build",
-    "unit": "bun run test",
-    "integration": "bun run test:integration",
-    "e2e": "bun run test:e2e",
-    "e2eList": "bun run test:e2e -- --list",
+    "unit": {
+      "id": "unit",
+      "run": "bun run test",
+      "targets": "{targets}",
+      "targetsFrom": "typescript"
+    },
+    "integration": { "id": "integration", "run": "bun run test:integration" },
+    "e2e": { "id": "e2e", "run": "bun run test:e2e" },
+    "e2eList": { "id": "e2eList", "run": "bun run test:e2e -- --list" },
+    "build": { "id": "build", "run": "bun run build" },
     "coverageChanged": "bun run coverage:changed",
-    "dependencyAudit": "bun run audit:deps",
+    "dependencyAudit": { "id": "dependencyAudit", "run": "bun run audit:deps" },
     "prePush": "bun run pre-push"
   },
   "gates": {
@@ -36,24 +46,35 @@
     "needsInfoLabel": "needs-info"
   },
   "environment": {
+    "tier": "ephemeral",
     "checks": ["preview/deploy", "preview/seed", "preview/e2e"],
-    "docsOnlyCheck": "preview/docs-only"
+    "docsOnlyCheck": "preview/docs-only",
+    "checkMap": {}
   },
   "quality": {
     "allowlistFile": "scripts/audit-allowlist.json",
     "coverageScript": "scripts/coverage-changed.ts",
     "protectedFiles": ["AGENTS.md", ".github/rulesets/main.json"],
     "agentProtectedPaths": [".agents/**", ".github/**", ".opencode/**"],
-    "strictTypeScript": false
+    "strictTypeScript": false,
+    "allowedSuppressions": []
+  },
+  "governance": {
+    "ruleEdits": "forbid",
+    "rulesLabel": "needs-human-rules-review"
+  },
+  "agents": {
+    "extraSkills": []
   },
   "models": {
-    "orchestrator": "provider/model-a",
-    "planner": "provider/model-a",
-    "implementer": "provider/model-b",
-    "reviewers": {
-      "glm": "provider/model-c",
-      "haiku": "provider/model-d",
-      "qwen": "provider/model-e"
-    }
+    "orchestrator": "openrouter/qwen/qwen4-35b-a3b",
+    "planner": "openrouter/qwen/qwen4-35b-a3b",
+    "implementer": "openrouter/deepseek/deepseek-v4.1-flash-1214",
+    "minReviewers": 2,
+    "reviewers": [
+      { "name": "glm", "model": "openrouter/z-ai/glm-5.3-flash" },
+      { "name": "haiku", "model": "claude-agent/haiku" },
+      { "name": "qwen", "model": "openrouter/qwen/qwen4-35b-a3b" }
+    ]
   }
 }

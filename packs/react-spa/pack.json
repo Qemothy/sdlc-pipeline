@@ -1,0 +1,16 @@
+{
+  "name": "react-spa",
+  "description": "Component and style files for SPA / component-framework UIs.",
+  "paths": {
+    "ui": [
+      "**/*.tsx",
+      "**/*.jsx",
+      "**/*.vue",
+      "**/*.svelte",
+      "**/*.astro",
+      "**/*.css",
+      "**/*.scss"
+    ]
+  },
+  "fixture": "conformance/fixtures/stacks/spa-ts"
+}

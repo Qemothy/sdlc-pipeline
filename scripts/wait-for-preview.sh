@@ -46,19 +46,37 @@ if [ ! -x "$sdlc" ]; then
 fi
 export SDLC_ROOT="$root"
 
-required_raw="$("$sdlc" config get '.environment.checks' '["preview/deploy","preview/seed","preview/e2e"]')"
+resolved_config="$(SDLC_ROOT="$root" "$sdlc" config resolve)"
+required_raw="$(printf '%s' "$resolved_config" | jq -c '.environment.checks // ["preview/deploy","preview/seed","preview/e2e"]')"
 if ! printf '%s' "$required_raw" | jq -e 'type == "array" and length > 0' >/dev/null 2>&1; then
   echo "preview: .environment.checks must be a non-empty JSON array" >&2
   exit 2
 fi
 mapfile -t required < <(printf '%s' "$required_raw" | jq -r '.[]')
-docs_only_check="$("$sdlc" config get '.environment.docsOnlyCheck' 'preview/docs-only')"
+docs_only_check="$(printf '%s' "$resolved_config" | jq -r '.environment.docsOnlyCheck // "preview/docs-only"')"
+expected_head="$(git rev-parse HEAD 2>/dev/null || true)"
 
 json='{"checks":[]}'
 
+check_name_for() {
+  printf '%s' "$resolved_config" | jq -r --arg n "$1" '.environment.checkMap[$n] // $n'
+}
+
 state_of() {
-  printf '%s' "$json" | jq -r --arg name "$1" \
-    '[.checks[] | select(.name == $name)][0].state // empty' | tr '[:upper:]' '[:lower:]'
+  local logical="$1" actual
+  actual="$(check_name_for "$logical")"
+  printf '%s' "$json" | jq -r --arg name "$actual" --arg expected "$expected_head" '
+    [.checks[] | select(.name == $name)] as $found
+    | if ($found | length) == 0 then ""
+      else
+        ($found[0].head // "") as $h
+        | if ($h != "") and ($expected != "") and ($h != $expected)
+             and (($expected | startswith($h)) | not)
+             and (($h | startswith($expected)) | not)
+          then "stale"
+          else (($found[0].state // "") | ascii_downcase) end
+      end
+  '
 }
 
 fetch_checks() {
@@ -177,9 +195,9 @@ while [ "$elapsed" -lt "$timeout" ]; do
 
   if [ "$all_success" -eq 1 ]; then
     url_json="$("$sdlc" environment url "$pr" --json 2>/dev/null || true)"
-    url="$(printf '%s' "$url_json" | jq -r '.url // empty' 2>/dev/null || true)"
+    url="$(printf '%s' "$url_json" | jq -r '.url // .base // empty' 2>/dev/null || true)"
     if [ -z "$url" ]; then
-      echo "preview: checks are green but no preview-url marker/URL was returned by the environment adapter for PR #$pr" >&2
+      echo "preview: checks are green but no preview URL was returned by the environment adapter for PR #$pr" >&2
       exit 2
     fi
     printf '%s\n' "$url"

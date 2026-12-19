@@ -3,13 +3,15 @@
 This file is the one place the delta rules live. Skills reference it instead of
 restating it; `scripts/delta-classify.sh` is the enforcement.
 
-After a gate certifies a head, a later commit is classified:
+After a gate certifies a head, a later commit is classified by the resolved
+path classes (`paths.docs`, `paths.tests`, `paths.testsConfig` from core +
+selected stack packs + manifest override — never hardcoded extensions):
 
 | Delta | What changed | What must re-run |
 |---|---|---|
 | `none` | same tree | nothing |
-| `docs-only` | `.agent/**`, `docs/**`, `*.md` only | nothing; stamps and the review round carry forward |
-| `test-only` | only tests, test config, docs, evidence | only the affected test tier at the new head, recorded with `evidence.sh`; no new review round after a pass; no re-run of build/audit or deep stages |
+| `docs-only` | configured docs/evidence/markdown paths only | nothing; stamps and the review round carry forward |
+| `test-only` | configured test and test-config paths plus docs/evidence | only the affected test tier at the new head, recorded with `evidence.sh --category <cat> --command-id <id>`; no new review round after a pass; no re-run of build/audit or deep stages |
 | `source` | any product source file | the full gate again; a review pass is reopened by a new round at the new head |
 
 Rules that follow from the table:

@@ -31,14 +31,14 @@ Closes #<issue>
 ## Verify on preview
 
 - **URL:** <preview url from the environment adapter>
-- **Seeded tenant / actor:**
+- **Seeded actor / isolation boundary:**
 - **Path:**
 - **Expected:**
 - **Screenshots:** `.agent/<issue>/evidence/…` (desktop, mobile)
 
 ## Performance / security evidence
 
-- **Perf sample:** `.agent/<issue>/evidence/perf-sample.json` (validated by `check-perf-sample.sh`) or "none — no UI/data-path/navigation change"
+- **Perf sample:** `.agent/<issue>/evidence/perf-sample.json` (validated by `check-perf-sample.sh`, judged against `.rendering` = mpa/spa/hybrid) or "none — no UI/data-path/navigation change"
 - **Headers:** `check-headers.sh <url>` result (or "not run: <reason>")
 
 ## Not verified

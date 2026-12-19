@@ -1,0 +1,71 @@
+{
+  "name": "django",
+  "description": "Django templates, migrations, destructive-migration detection and management commands.",
+  "paths": {
+    "source": [
+      "**/*.py",
+      "**/*.html"
+    ],
+    "ui": [
+      "**/templates/**/*.html",
+      "**/*.html"
+    ],
+    "migrations": [
+      "**/migrations/*.py",
+      "**/migrations/**"
+    ]
+  },
+  "suppressions": [
+    {
+      "id": "python.noqa",
+      "pattern": "#[[:space:]]*noqa([^A-Za-z0-9_]|$)"
+    },
+    {
+      "id": "python.skip",
+      "pattern": "pytest\\.mark\\.skip|unittest\\.skip|@skip"
+    }
+  ],
+  "assertions": [
+    "assert[A-Za-z]*\\(|\\bassert\\b|assertNumQueries\\(|assertContains\\(|assertRedirects\\("
+  ],
+  "migrations": {
+    "destructive": [
+      "RemoveField",
+      "RenameField",
+      "DROP[[:space:]]+(TABLE|COLUMN)",
+      "RENAME[[:space:]]+(COLUMN|TO)",
+      "SET[[:space:]]+NOT[[:space:]]+NULL"
+    ],
+    "nonConcurrentIndex": []
+  },
+  "suggestedCommands": {
+    "static": [
+      {
+        "id": "django-check",
+        "run": "uv run python manage.py check"
+      },
+      {
+        "id": "migrations",
+        "run": "uv run python manage.py makemigrations --check --dry-run"
+      },
+      {
+        "id": "openapi",
+        "run": "uv run python manage.py spectacular --validate --fail-on-warn --file /dev/null"
+      }
+    ],
+    "unit": {
+      "id": "unit",
+      "run": "uv run python manage.py test {targets}",
+      "targets": "{targets}",
+      "targetsFrom": "django-label",
+      "needs": [
+        "postgres"
+      ]
+    },
+    "build": {
+      "id": "build",
+      "run": "docker build --target production ."
+    }
+  },
+  "fixture": "conformance/fixtures/stacks/django"
+}

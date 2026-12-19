@@ -1,0 +1,31 @@
+{
+  "name": "node",
+  "description": "Node package manifests, lockfiles and install-hook dependency extraction.",
+  "paths": {
+    "source": [
+      "**/*.js",
+      "**/*.mjs",
+      "**/*.cjs"
+    ],
+    "tests": [
+      "**/*.test.*",
+      "**/*.spec.*",
+      "**/__tests__/**"
+    ],
+    "lockfiles": [
+      "**/package-lock.json",
+      "**/pnpm-lock.yaml",
+      "**/yarn.lock",
+      "**/bun.lock",
+      "**/bun.lockb"
+    ]
+  },
+  "suppressions": [],
+  "dependency": {
+    "extractor": "packs/node/deps.sh"
+  },
+  "suggestedCommands": {
+    "install": "bun install"
+  },
+  "fixture": "conformance/fixtures/stacks/spa-ts"
+}

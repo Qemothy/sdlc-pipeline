@@ -4,7 +4,7 @@ Apply to any change that adds a request path, background job, integration or
 failure mode. Not a whole-app audit.
 
 - **Logs:** new failure paths log at the right level with structured fields
-  (no PII, no secrets, no tenant ids in public logs); errors are actionable —
+  (no PII, no secrets, no isolation-boundary ids in public logs); errors are actionable —
   what failed, which operation, correlation id.
 - **Metrics:** a new endpoint or job has a counter/latency measure where the
   project already exports metrics; no new metric cardinality from user input.
@@ -17,5 +17,5 @@ failure mode. Not a whole-app audit.
 - **Failures are observable in tests:** the error path asserted in a test also
   emits the log/metric the checklist claims.
 
-Record the checklist result under `## Observability` in `reports/plan.md` or
-`reports/security.md`; "no new path" is a valid written result.
+Record the checklist result under `## Observability` in `.agent/<issue>/plan.md` or
+`.agent/<issue>/reports/security.md`; "no new path" is a valid written result.

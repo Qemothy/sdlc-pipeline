@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sdlc-pipeline/contracts/schemas/findings.schema.json",
+  "title": "Check findings output",
+  "type": "object",
+  "required": ["findings"],
+  "properties": {
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["rule", "file", "line"],
+        "properties": {
+          "rule": { "type": "string", "minLength": 1 },
+          "file": { "type": "string" },
+          "line": { "type": "integer", "minimum": 0 },
+          "severity": { "enum": ["error", "warning", "info"], "default": "error" },
+          "check": { "type": "string" },
+          "detail": { "type": "string" }
+        }
+      }
+    }
+  }
+}

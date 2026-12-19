@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # sdlc — pipeline dispatcher and contract surface.
 #
-# Pipeline-owned commands (doctor, config, render-agents, adapter test) are
-# implemented here. Capability commands (tickets, codehost, ci, environment)
-# resolve to a consumer-owned executable under .agents/adapters/<capability>
-# (or .adapters.<capability> in .agents/sdlc.json). There is no hidden default.
+# Pipeline-owned commands (doctor, config, render-agents, check, init,
+# adapter test) are implemented here. Capability commands (tickets, codehost,
+# ci, environment) resolve to a consumer-owned executable under
+# .agents/adapters/<capability> (or .adapters.<capability> in .agents/sdlc.json).
+# There is no hidden default.
 set -euo pipefail
 
 self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 pipeline_dir="$(cd "$self_dir/.." && pwd)"
 root="${SDLC_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 manifest="$root/.agents/sdlc.json"
+core_defaults="$pipeline_dir/config/core-defaults.json"
 
 die() {
   echo "sdlc: $*" >&2
@@ -23,7 +25,11 @@ Usage:
   sdlc version
   sdlc doctor
   sdlc config get <jq-path> [default]
+  sdlc config resolve
+  sdlc config explain <jq-path>
+  sdlc init [--packs <a,b>] [--profile <profile>] [--force]
   sdlc render-agents [--check]
+  sdlc check run [--stage full|floor] [--base <ref>] [--head <ref>] [--only <check>]
   sdlc adapter test [capability]
   sdlc tickets <verb> ...       (dispatches to tickets adapter)
   sdlc codehost <verb> ...      (dispatches to codehost adapter)
@@ -39,10 +45,80 @@ require_jq() {
   command -v jq >/dev/null 2>&1 || die "jq is required"
 }
 
+# Merges core defaults, selected stack packs and the consumer manifest into one
+# effective configuration JSON on stdout. Exit 2 on malformed input or unknown
+# pack.
+resolve_config() {
+  require_jq
+  local manifest_json='{}'
+  if [ -f "$manifest" ]; then
+    manifest_json="$(jq -c . "$manifest" 2>/dev/null)" || die ".agents/sdlc.json is not valid JSON"
+  fi
+  if ! printf '%s' "$manifest_json" | jq -e '(.stack == null) or ((.stack | type) == "object" and ((.stack.packs // []) | type) == "array")' >/dev/null 2>&1; then
+    die "manifest .stack.packs must be an array of pack names"
+  fi
+  local packfiles=() p
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    case "$p" in
+      *[!a-z0-9-]* | '') die "invalid stack pack name '$p'" ;;
+    esac
+    local pf="$pipeline_dir/packs/$p/pack.json"
+    [ -f "$pf" ] || die "unknown stack pack '$p' (expected $pf)"
+    packfiles+=("$pf")
+  done < <(printf '%s' "$manifest_json" | jq -r '.stack.packs // [] | .[]')
+
+  local packs_json='[]'
+  if [ "${#packfiles[@]}" -gt 0 ]; then
+    packs_json="$(jq -s '.' "${packfiles[@]}")" || die "cannot read stack pack files"
+  fi
+
+  jq -n --slurpfile core "$core_defaults" --argjson packs "$packs_json" --argjson manifest "$manifest_json" '
+    def dedup: reduce .[] as $x ([]; if index($x) then . else . + [$x] end);
+    def merge_pack($a; $b):
+      reduce ($b | keys[]) as $k ($a;
+        if (($b[$k] | type) == "object") and ((($a[$k] // null) | type) == "object") then
+          .[$k] = merge_pack($a[$k]; $b[$k])
+        elif (($b[$k] | type) == "array") and ((($a[$k] // null) | type) == "array") then
+          .[$k] = (($a[$k] + $b[$k]) | dedup)
+        else .[$k] = $b[$k] end);
+    def merge_override($a; $b):
+      reduce ($b | keys[]) as $k ($a;
+        if (($b[$k] | type) == "object") and ((($a[$k] // null) | type) == "object") then
+          .[$k] = merge_override($a[$k]; $b[$k])
+        else .[$k] = $b[$k] end);
+
+    ($core[0]) as $base
+    | (reduce $packs[] as $p ($base; merge_pack(.; $p))) as $with_packs
+    | merge_override($with_packs; $manifest) as $merged
+    | ($merged + {
+        dependencyExtractors: ([$packs[] | (.dependency.extractor? // empty) | select(length > 0)] | dedup)
+      }) as $merged
+    | ($merged.profile // "web-app") as $profile
+    | (if $profile == "api-service" then {ux: false, smoke: false, e2e: false}
+       elif ($profile == "library" or $profile == "cli") then {ux: false, smoke: false, e2e: false}
+       else {} end) as $pdef
+    | ($merged
+       | reduce ($pdef | keys[]) as $k (.;
+           .gates[$k] = $pdef[$k])
+       | if ($profile == "library" or $profile == "cli") then
+           .environment.tier = "none"
+         else . end
+       | .models = (.models // {})
+       | .models.minReviewers = (.models.minReviewers // 2)
+       | .models.reviewerList = (
+           if (.models.reviewers | type) == "array" then .models.reviewers
+           elif (.models.reviewers | type) == "object" then (.models.reviewers | to_entries | map({name: .key, model: .value}))
+           else [] end)
+       | .reviewerNames = [.models.reviewerList[].name]
+      )
+  '
+}
+
 manifest_field() {
   local path="$1"
   local default="${2:-}"
-  [ -f "$manifest" ] || return 0
+  [ -f "$manifest" ] || { printf '%s\n' "$default"; return 0; }
   jq -r --arg p "$path" --arg d "$default" '
     ($p | ltrimstr(".") | split(".") | map(if test("^[0-9]+$") then tonumber else . end)) as $path
     | (try getpath($path) catch null) as $v
@@ -51,6 +127,54 @@ manifest_field() {
       elif ($v | type) == "string" then $v
       else ($v | tojson) end
   ' "$manifest" 2>/dev/null || true
+}
+
+config_get() {
+  local path="$1"
+  local default="${2:-}"
+  local resolved
+  resolved="$(resolve_config)"
+  jq -r --arg p "$path" --arg d "$default" '
+    ($p | ltrimstr(".") | split(".") | map(if test("^[0-9]+$") then tonumber else . end)) as $path
+    | (try getpath($path) catch null) as $v
+    | if $v == null then $d
+      elif ($v | type) == "boolean" or ($v | type) == "number" then ($v | tostring)
+      elif ($v | type) == "string" then $v
+      else ($v | tojson) end
+  ' <<< "$resolved"
+}
+
+has_path() {
+  local file="$1" path="$2"
+  jq -e --arg p "$path" '
+    ($p | ltrimstr(".") | split(".") | map(if test("^[0-9]+$") then tonumber else . end)) as $path
+    | (try getpath($path) catch null) != null
+  ' "$file" >/dev/null 2>&1
+}
+
+config_explain() {
+  local path="$1"
+  [ -n "$path" ] || die "usage: sdlc config explain <jq-path>"
+  local resolved sources=()
+  resolved="$(resolve_config)"
+  has_path "$core_defaults" "$path" && sources+=("core")
+  local manifest_json='{}'
+  [ -f "$manifest" ] && manifest_json="$(jq -c . "$manifest" 2>/dev/null || echo '{}')"
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    local pf="$pipeline_dir/packs/$p/pack.json"
+    if [ -f "$pf" ] && has_path "$pf" "$path"; then sources+=("pack:$p"); fi
+  done < <(printf '%s' "$manifest_json" | jq -r '.stack.packs // [] | .[]')
+  [ -f "$manifest" ] && has_path "$manifest" "$path" && sources+=("manifest")
+  local value_json
+  value_json="$(jq -c --arg p "$path" '
+      ($p | ltrimstr(".") | split(".") | map(if test("^[0-9]+$") then tonumber else . end)) as $path
+      | (try getpath($path) catch null)' <<< "$resolved" 2>/dev/null || echo null)"
+  [ -n "$value_json" ] || value_json=null
+  local sources_json
+  sources_json="$(printf '%s\n' "${sources[@]:-}" | jq -R -s 'split("\n") | map(select(length > 0))')"
+  jq -n --arg p "$path" --argjson v "$value_json" --argjson sources "$sources_json" \
+    '{key: $p, value: $v, sources: $sources}'
 }
 
 adapter_path() {
@@ -83,25 +207,73 @@ resolve_adapter() {
   printf '%s\n' "$path"
 }
 
-role_model() {
-  local role="$1"
-  case "$role" in
-    orchestrator) manifest_field ".models.orchestrator" ;;
-    planner)
-      local model
-      model="$(manifest_field ".models.planner" "")"
-      if [ -z "$model" ]; then
-        model="$(manifest_field ".models.orchestrator" "")"
-      fi
-      printf '%s\n' "$model"
-      ;;
-    implementer) manifest_field ".models.implementer" ;;
-    reviewer-*)
-      local family="${role#reviewer-}"
-      manifest_field ".models.reviewers.$family" ""
-      ;;
-    *) die "unknown pipeline role in agent template: $role" ;;
-  esac
+normalized_reviewers() {
+  resolve_config | jq -c '.models.reviewerList // []'
+}
+
+render_template() {
+  local tpl="$1" out="$2" model="$3" family="$4" extra_file="$5" reviewers_file="${6:-}"
+  local tmp
+  tmp="$(mktemp)"
+  MODEL="$model" FAMILY="$family" EXTRA_FILE="$extra_file" REVIEWER_FILE="$reviewers_file" awk '
+    $0 == "{{EXTRA_SKILLS}}" {
+      if (ENVIRON["EXTRA_FILE"] != "") {
+        while ((getline line < ENVIRON["EXTRA_FILE"]) > 0) print line
+        close(ENVIRON["EXTRA_FILE"])
+      }
+      next
+    }
+    $0 == "{{REVIEWER_SUBAGENTS}}" {
+      if (ENVIRON["REVIEWER_FILE"] != "") {
+        while ((getline line < ENVIRON["REVIEWER_FILE"]) > 0) print line
+        close(ENVIRON["REVIEWER_FILE"])
+      }
+      next
+    }
+    {
+      gsub(/\{\{MODEL\}\}/, ENVIRON["MODEL"])
+      if (ENVIRON["FAMILY"] != "") gsub(/\{\{FAMILY\}\}/, ENVIRON["FAMILY"])
+      print
+    }
+  ' "$tpl" > "$tmp"
+  mv "$tmp" "$out"
+}
+
+extra_skills_file() {
+  local manifest_json='{}'
+  [ -f "$manifest" ] && manifest_json="$(jq -c . "$manifest" 2>/dev/null || echo '{}')"
+  local extra
+  extra="$(printf '%s' "$manifest_json" | jq -r '
+    (.agents.extraSkills // [])[]? |
+    if type == "string" and test("^[A-Za-z0-9._-]+$") then . else error("invalid extraSkills entry") end
+  ' 2>/dev/null)" || die "manifest .agents.extraSkills must be an array of skill names"
+  local f
+  f="$(mktemp)"
+  while IFS= read -r skill; do
+    [ -n "$skill" ] || continue
+    {
+      printf '  - action: skill\n'
+      printf '    resource: "%s"\n' "$skill"
+      printf '    effect: allow\n'
+    } >> "$f"
+  done <<< "$extra"
+  printf '%s\n' "$f"
+}
+
+reviewer_subagents_file() {
+  local reviewers
+  reviewers="$(normalized_reviewers)"
+  local f
+  f="$(mktemp)"
+  while IFS= read -r rname; do
+    [ -n "$rname" ] || continue
+    {
+      printf '  - action: subagent\n'
+      printf '    resource: "reviewer-%s"\n' "$rname"
+      printf '    effect: allow\n'
+    } >> "$f"
+  done < <(printf '%s' "$reviewers" | jq -r '.[].name // empty')
+  printf '%s\n' "$f"
 }
 
 render_agents() {
@@ -117,23 +289,36 @@ render_agents() {
   local templates_dir="$pipeline_dir/agents"
   local dest="$root/.opencode/agents"
   local drifted=0
+  local extra_file reviewers_file
+  extra_file="$(extra_skills_file)"
+  reviewers_file="$(reviewer_subagents_file)"
 
   for tpl in "$templates_dir"/*.md; do
     [ -f "$tpl" ] || continue
-    local name role model out tmp family
+    local name role tmp out
     name="$(basename "$tpl")"
     role="${name%.md}"
-    # One reviewer template renders the three family agents.
     if [ "$role" = "reviewer" ]; then
-      for family in glm haiku qwen; do
-        model="$(role_model "reviewer-$family")"
-        if [ -z "$model" ] || [ "$model" = "null" ]; then
-          die "manifest has no model for role 'reviewer-$family'"
+      local reviewers count i rname rmodel
+      reviewers="$(normalized_reviewers)"
+      count="$(printf '%s' "$reviewers" | jq 'length')"
+      if [ "$count" -eq 0 ]; then
+        die "manifest has no reviewers configured"
+      fi
+      i=0
+      while [ "$i" -lt "$count" ]; do
+        rname="$(printf '%s' "$reviewers" | jq -r --argjson i "$i" '.[$i].name // empty')"
+        rmodel="$(printf '%s' "$reviewers" | jq -r --argjson i "$i" '.[$i].model // empty')"
+        if [ -z "$rname" ] || [ -z "$rmodel" ]; then
+          die "manifest reviewer entry $i needs both name and model"
         fi
-        tmp="$(mktemp)"
-        MODEL="$model" FAMILY="$family" awk '{ gsub(/\{\{MODEL\}\}/, ENVIRON["MODEL"]); gsub(/\{\{FAMILY\}\}/, ENVIRON["FAMILY"]); print }' "$tpl" > "$tmp"
-        out="$dest/reviewer-$family.md"
+        case "$rname" in
+          *[!A-Za-z0-9._-]*) die "invalid reviewer name '$rname'" ;;
+        esac
+        out="$dest/reviewer-$rname.md"
         if [ "$check" -eq 1 ]; then
+          tmp="$(mktemp)"
+          render_template "$tpl" "$tmp" "$rmodel" "$rname" ""
           if [ ! -f "$out" ]; then
             echo "drift: missing $out (run: .agents/pipeline/bin/sdlc render-agents)" >&2
             drifted=1
@@ -144,20 +329,27 @@ render_agents() {
           rm -f "$tmp"
         else
           mkdir -p "$dest"
-          mv "$tmp" "$out"
-          echo "rendered .opencode/agents/reviewer-$family.md"
+          render_template "$tpl" "$out" "$rmodel" "$rname" ""
+          echo "rendered .opencode/agents/reviewer-$rname.md"
         fi
+        i=$((i + 1))
       done
       continue
     fi
-    model="$(role_model "$role")"
+    local model
+    model="$(resolve_config | jq -r --arg role "$role" '
+      if $role == "orchestrator" then .models.orchestrator // ""
+      elif $role == "planner" then (.models.planner // .models.orchestrator // "")
+      elif $role == "implementer" then .models.implementer // ""
+      else "" end
+    ')"
     if [ -z "$model" ] || [ "$model" = "null" ]; then
       die "manifest has no model for role '$role'"
     fi
-    tmp="$(mktemp)"
-    MODEL="$model" awk '{ gsub(/\{\{MODEL\}\}/, ENVIRON["MODEL"]); print }' "$tpl" > "$tmp"
     out="$dest/$name"
     if [ "$check" -eq 1 ]; then
+      tmp="$(mktemp)"
+      render_template "$tpl" "$tmp" "$model" "" "$extra_file" "$reviewers_file"
       if [ ! -f "$out" ]; then
         echo "drift: missing $out (run: .agents/pipeline/bin/sdlc render-agents)" >&2
         drifted=1
@@ -168,10 +360,11 @@ render_agents() {
       rm -f "$tmp"
     else
       mkdir -p "$dest"
-      mv "$tmp" "$out"
+      render_template "$tpl" "$out" "$model" "" "$extra_file" "$reviewers_file"
       echo "rendered .opencode/agents/$name"
     fi
   done
+  rm -f "$extra_file" "$reviewers_file"
 
   if [ "$check" -eq 1 ] && [ "$drifted" -ne 0 ]; then
     return 1
@@ -183,6 +376,8 @@ check_adapters() {
   require_jq
   local only="${1:-}"
   local failed=0
+  local env_tier="ephemeral"
+  env_tier="$(resolve_config 2>/dev/null | jq -r '.environment.tier // "ephemeral"' 2>/dev/null || echo ephemeral)"
   declare -A required=(
     [tickets]="view comment label"
     [codehost]="pr.view pr.create pr.edit pr.ready pr.retarget"
@@ -196,6 +391,10 @@ check_adapters() {
     fi
     local path
     if ! path="$(resolve_adapter "$cap" 2>/dev/null)"; then
+      if [ "$cap" = "environment" ] && [ "$env_tier" = "none" ]; then
+        echo "adapter: environment — skipped (environment.tier=none)"
+        continue
+      fi
       echo "adapter: $cap — missing executable at $(adapter_path "$cap")" >&2
       failed=1
       continue
@@ -220,6 +419,13 @@ check_adapters() {
         missing+="$verb "
       fi
     done
+    if [ "$cap" = "environment" ] && [ "$env_tier" = "leased" ]; then
+      for verb in lease release; do
+        if ! printf '%s' "$caps" | jq -e --arg v "$verb" '.capabilities | index($v) != null' >/dev/null 2>&1; then
+          missing+="$verb "
+        fi
+      done
+    fi
     if [ -n "$missing" ]; then
       echo "adapter: $cap — missing required capabilities: ${missing% }" >&2
       failed=1
@@ -230,6 +436,29 @@ check_adapters() {
   return "$failed"
 }
 
+doctor_command_entry() {
+  local label="$1" entry="$2"
+  local run
+  run="$(printf '%s' "$entry" | jq -r 'if type == "string" then . elif type == "object" then (.run // "") else "" end' 2>/dev/null || true)"
+  local trimmed
+  trimmed="$(printf '%s' "$run" | tr -d '[:space:]')"
+  case "$trimmed" in
+    "" | "true" | ":" | "true;" | "exit0" | "echo"*)
+      echo "doctor: commands.$label is a no-op or empty ('$run'); a gate command must be able to fail" >&2
+      return 1
+      ;;
+  esac
+  local first="${run%% *}"
+  case "$first" in
+    *=*) return 0 ;;
+  esac
+  if ! command -v "$first" >/dev/null 2>&1; then
+    echo "doctor: commands.$label starts with '$first' which is not on PATH" >&2
+    return 1
+  fi
+  return 0
+}
+
 doctor() {
   require_jq
   command -v git >/dev/null 2>&1 || die "git is required"
@@ -237,7 +466,6 @@ doctor() {
   jq empty "$manifest" 2>/dev/null || die ".agents/sdlc.json is not valid JSON"
   local failed=0
 
-  # Unknown keys are rejected: a typo must not silently fall back to a default.
   local unknown
   unknown="$(jq -r '
     def allowed($obj; $keys): ($obj == null) or (($obj | type == "object") and (($obj | keys) | all(. as $k | $keys | index($k))));
@@ -245,10 +473,14 @@ doctor() {
       (if (allowed(.docs; ["agents","specs","glossary","adrs","prTemplate"])) then empty else "docs" end),
       (if (allowed(.gates; ["ux","smoke","e2e","adversarial","coverage","reviewRounds"])) then empty else "gates" end),
       (if (allowed(.tickets; ["readyLabel","needsInfoLabel","closingPattern"])) then empty else "tickets" end),
-      (if (allowed(.environment; ["checks","docsOnlyCheck","urlPattern"])) then empty else "environment" end),
-      (if (allowed(.quality; ["allowlistFile","coverageScript","protectedFiles","agentProtectedPaths","performance","strictTypeScript","semgrepConfig"])) then empty else "quality" end),
-      (if (allowed(.models; ["orchestrator","planner","implementer","reviewers"])) then empty else "models" end),
-      ((keys - ["version","profile","baseBranch","docs","commands","gates","tickets","environment","quality","models","adapters"]) | .[])
+      (if (allowed(.environment; ["tier","checks","docsOnlyCheck","urlPattern","checkMap","teardownOnFinish"])) then empty else "environment" end),
+      (if (allowed(.quality; ["allowlistFile","coverageScript","protectedFiles","agentProtectedPaths","performance","strictTypeScript","semgrepConfig","allowedSuppressions"])) then empty else "quality" end),
+      (if (allowed(.models; ["orchestrator","planner","implementer","reviewers","minReviewers"])) then empty else "models" end),
+      (if (allowed(.stack; ["packs"])) then empty else "stack" end),
+      (if (allowed(.domain; ["isolation","roles"])) then empty else "domain" end),
+      (if (allowed(.governance; ["ruleEdits","rulesLabel"])) then empty else "governance" end),
+      (if (allowed(.agents; ["extraSkills"])) then empty else "agents" end),
+      ((keys - ["version","profile","baseBranch","rendering","docs","commands","gates","tickets","environment","quality","models","adapters","stack","waivers","domain","governance","agents","tools"]) | .[])
     ] | .[]' "$manifest" 2>/dev/null || echo "manifest")"
   if [ -n "$unknown" ]; then
     echo "doctor: unknown or misspelled manifest key(s): $(printf '%s' "$unknown" | tr '\n' ' ')" >&2
@@ -261,58 +493,189 @@ doctor() {
     and (.docs | type == "object")
     and (.commands | type == "object")
     and (.gates | type == "object")
-    and ((.commands.typecheck // "") | length > 0)
-    and ((.commands.lint // "") | length > 0)
-    and ((.commands.unit // "") | length > 0)
-    and ((.commands.build // "") | length > 0)
+    and (.models | type == "object")
     and ((.models.orchestrator // "") | length > 0)
     and ((.models.implementer // "") | length > 0)
-    and ((.models.reviewers.glm // "") | length > 0)
-    and ((.models.reviewers.haiku // "") | length > 0)
-    and ((.models.reviewers.qwen // "") | length > 0)
   ' "$manifest" >/dev/null 2>&1; then
-    echo "doctor: manifest missing required fields (version=1, profile, docs, commands {typecheck,lint,unit,build}, gates, models)" >&2
+    echo "doctor: manifest missing required fields (version=1, profile, docs, commands, gates, models)" >&2
     failed=1
   fi
 
-  # A gate command that cannot fail is not a gate: refuse no-op commands and
-  # a missing executable for the required commands.
-  local cmd_name cmd_bin
-  for cmd_name in typecheck lint unit build; do
-    cmd_bin="$(manifest_field ".commands.$cmd_name" "")"
-    case "$(printf '%s' "$cmd_bin" | tr -d '[:space:]')" in
-      ""|"true"|":"|"true;"|"exit0"|"echo"*)
-        echo "doctor: commands.$cmd_name is a no-op ('$cmd_bin'); a gate command must be able to fail" >&2
-        failed=1
-        continue
-        ;;
-    esac
-    local first="${cmd_bin%% *}"
-    case "$first" in
-      *=*) continue ;;
-    esac
-    if ! command -v "$first" >/dev/null 2>&1; then
-      echo "doctor: commands.$cmd_name starts with '$first' which is not on PATH" >&2
-      failed=1
-    fi
-  done
-
-  local planner_model
-  planner_model="$(manifest_field ".models.planner" "")"
-  if [ -z "$planner_model" ]; then
-    echo "doctor: .models.planner is unset; falling back to orchestrator model" >&2
+  local resolved
+  if ! resolved="$(resolve_config 2>/dev/null)"; then
+    echo "doctor: config resolution failed (check stack packs and manifest)" >&2
+    resolve_config >/dev/null || true
+    failed=1
   fi
 
-  local implementer
-  implementer="$(manifest_field ".models.implementer" "")"
-  local family rmodel
-  for family in glm haiku qwen; do
-    rmodel="$(manifest_field ".models.reviewers.$family" "")"
-    if [ -n "$implementer" ] && [ "$rmodel" = "$implementer" ]; then
-      echo "doctor: reviewer '$family' uses the implementer model ($implementer); reviewers must be a different model family" >&2
+  local profile
+  profile="$(manifest_field ".profile" "web-app")"
+  case "$profile" in
+    web-app | api-service | library | cli) ;;
+    *) echo "doctor: unknown profile '$profile' (web-app|api-service|library|cli)" >&2; failed=1 ;;
+  esac
+
+  local env_tier gov rendering isolation
+  env_tier="$(manifest_field ".environment.tier" "ephemeral")"
+  case "$env_tier" in
+    ephemeral | leased | local | none) ;;
+    *) echo "doctor: unknown environment.tier '$env_tier' (ephemeral|leased|local|none)" >&2; failed=1 ;;
+  esac
+  gov="$(manifest_field ".governance.ruleEdits" "forbid")"
+  case "$gov" in
+    forbid | flag-for-human) ;;
+    *) echo "doctor: unknown governance.ruleEdits '$gov' (forbid|flag-for-human)" >&2; failed=1 ;;
+  esac
+  rendering="$(manifest_field ".rendering" "spa")"
+  case "$rendering" in
+    mpa | spa | hybrid) ;;
+    *) echo "doctor: unknown rendering '$rendering' (mpa|spa|hybrid)" >&2; failed=1 ;;
+  esac
+  isolation="$(manifest_field ".domain.isolation" "tenant")"
+  case "$isolation" in
+    tenant | org | user | none) ;;
+    *) echo "doctor: unknown domain.isolation '$isolation' (tenant|org|user|none)" >&2; failed=1 ;;
+  esac
+
+  # Required command categories: static, unit, build. A missing category needs
+  # an explicit waiver reason (a manifest edit, held for a human by quality-scan).
+  local static_json unit_entry build_entry
+  static_json="$(jq -c '
+    . as $m
+    | if (.commands.static | type) == "array" and (.commands.static | length) > 0 then .commands.static
+      else (["typecheck","lint","formatCheck"]
+            | map(select(. as $k | ($m.commands // {}) | has($k)))
+            | map(. as $k | {id: $k, run: $m.commands[$k]}))
+      end
+  ' "$manifest")"
+  unit_entry="$(jq -c '.commands.unit // null' "$manifest")"
+  build_entry="$(jq -c '.commands.build // null' "$manifest")"
+
+  local waiver_static waiver_unit waiver_build
+  waiver_static="$(jq -r '.waivers.static // ""' "$manifest")"
+  waiver_unit="$(jq -r '.waivers.unit // ""' "$manifest")"
+  waiver_build="$(jq -r '.waivers.build // ""' "$manifest")"
+
+  local need_static need_unit need_build
+  need_static="$(jq -r '. as $m | if (.commands.static | type) == "array" and (.commands.static | length) > 0 then true else (["typecheck","lint","formatCheck"] | any(. as $k | ($m.commands // {}) | has($k))) end' "$manifest")"
+  need_unit="$(jq -r '.commands.unit != null' "$manifest")"
+  need_build="$(jq -r '.commands.build != null' "$manifest")"
+
+  if [ "$need_static" != "true" ]; then
+    if [ -z "$waiver_static" ]; then
+      echo "doctor: commands.static is empty (or legacy typecheck/lint missing); add static commands or waivers.static with a reason" >&2
+      failed=1
+    else
+      echo "doctor: category static waived: $waiver_static" >&2
+    fi
+  else
+    local idx count entry
+    count="$(printf '%s' "$static_json" | jq 'length')"
+    idx=0
+    while [ "$idx" -lt "$count" ]; do
+      entry="$(printf '%s' "$static_json" | jq -c --argjson i "$idx" '.[$i]')"
+      local label
+      label="static[$(printf '%s' "$entry" | jq -r '.id // "?"')]"
+      doctor_command_entry "$label" "$entry" || failed=1
+      idx=$((idx + 1))
+    done
+  fi
+  if [ "$need_unit" != "true" ]; then
+    if [ -z "$waiver_unit" ]; then
+      echo "doctor: commands.unit is missing; add it or waivers.unit with a reason" >&2
+      failed=1
+    else
+      echo "doctor: category unit waived: $waiver_unit" >&2
+    fi
+  else
+    doctor_command_entry "unit" "$unit_entry" || failed=1
+  fi
+  if [ "$need_build" != "true" ]; then
+    if [ -z "$waiver_build" ]; then
+      echo "doctor: commands.build is missing; add it or waivers.build with a reason" >&2
+      failed=1
+    else
+      echo "doctor: category build waived: $waiver_build" >&2
+    fi
+  else
+    doctor_command_entry "build" "$build_entry" || failed=1
+  fi
+
+  # Command tool probes: every needs entry must name a configured tools probe
+  # that succeeds.
+  local needed_tool probe
+  while IFS= read -r needed_tool; do
+    [ -n "$needed_tool" ] || continue
+    probe="$(jq -r --arg t "$needed_tool" '.tools[$t] // empty' "$manifest")"
+    if [ -z "$probe" ]; then
+      echo "doctor: command needs tool '$needed_tool' but manifest has no tools.$needed_tool probe" >&2
+      failed=1
+    elif ! bash -c "$probe" >/dev/null 2>&1; then
+      echo "doctor: tool probe tools.$needed_tool failed: $probe" >&2
       failed=1
     fi
-  done
+  done < <(jq -r '
+    def entries($c):
+      (if ($c | type) == "array" then $c[] else $c end)
+      | if type == "object" then (.needs // [])[]? else empty end;
+    (.commands // {}) as $c
+    | (entries($c.static), entries($c.unit), entries($c.build)) | select(type == "string") | .
+  ' "$manifest" | sort -u)
+
+  local min_reviewers reviewer_count
+  min_reviewers="$(jq -r '.models.minReviewers // 2' "$manifest")"
+  case "$min_reviewers" in '' | *[!0-9]*) min_reviewers=2 ;; esac
+  if ! jq -e '(.models.reviewers | type) == "array" or (.models.reviewers | type) == "object"' "$manifest" >/dev/null 2>&1; then
+    echo "doctor: models.reviewers must be an object/array of named reviewers" >&2
+    failed=1
+  fi
+  reviewer_count="$(jq -r '
+    if (.models.reviewers | type) == "array" then .models.reviewers | length
+    elif (.models.reviewers | type) == "object" then .models.reviewers | length
+    else 0 end
+  ' "$manifest" 2>/dev/null || echo 0)"
+  if [ "$reviewer_count" -lt "$min_reviewers" ]; then
+    echo "doctor: models.reviewers has $reviewer_count reviewer(s); minReviewers is $min_reviewers" >&2
+    failed=1
+  fi
+  if [ "$reviewer_count" -eq 0 ]; then
+    echo "doctor: models.reviewers is empty" >&2
+    failed=1
+  fi
+  local reviewer_json implementer_model
+  implementer_model="$(jq -r '.models.implementer // empty' "$manifest")"
+  if [ "$failed" -eq 0 ] || [ -n "$resolved" ]; then
+    reviewer_json="$(printf '%s' "$resolved" | jq -c '.models.reviewerList // []' 2>/dev/null || echo '[]')"
+  else
+    reviewer_json="$(normalized_reviewers 2>/dev/null || echo '[]')"
+  fi
+  if [ -n "$reviewer_json" ] && [ "$reviewer_json" != "[]" ]; then
+    local rname rmodel
+    while IFS=$'\t' read -r rname rmodel; do
+      [ -n "$rname" ] || continue
+      if [ -z "$rmodel" ] || [ "$rmodel" = "null" ]; then
+        echo "doctor: reviewer '$rname' has no model" >&2
+        failed=1
+      elif [ "$rmodel" = "$implementer_model" ]; then
+        echo "doctor: reviewer '$rname' uses the implementer model ($implementer_model); reviewers must be a different model family" >&2
+        failed=1
+      fi
+    done < <(printf '%s' "$reviewer_json" | jq -r '.[] | [(.name // ""), (.model // "")] | @tsv')
+    local dup_models dup_families
+    dup_models="$(printf '%s' "$reviewer_json" | jq -r '[.[].model // ""] | group_by(.)[] | select(length > 1) | .[0]' 2>/dev/null || true)"
+    if [ -n "$dup_models" ]; then
+      echo "doctor: reviewer models must be distinct: $(printf '%s' "$dup_models" | tr '\n' ' ')" >&2
+      failed=1
+    fi
+    dup_families="$(printf '%s' "$reviewer_json" | jq -r '
+      def fam: split("/") | if length >= 3 then (.[0] + "/" + .[1]) else .[0] end;
+      [.[].model // "" | select(length > 0) | fam] | group_by(.)[] | select(length > 1) | .[0]
+    ' 2>/dev/null || true)"
+    if [ -n "$dup_families" ]; then
+      echo "doctor: reviewers share a provider family: $(printf '%s' "$dup_families" | tr '\n' ' ')" >&2
+      failed=1
+    fi
+  fi
 
   local docs_dir
   docs_dir="$(manifest_field ".docs.agents" "docs/agents")"
@@ -327,6 +690,17 @@ doctor() {
       echo "docs: $docs_dir/$base (default: .agents/pipeline/templates/docs/agents/$base)"
     fi
   done
+
+  if [ -d "$root/.agents/checks" ]; then
+    local chk
+    while IFS= read -r chk; do
+      [ -n "$chk" ] || continue
+      if [ ! -x "$chk" ]; then
+        echo "doctor: consumer check is not executable: $chk" >&2
+        failed=1
+      fi
+    done < <(find "$root/.agents/checks" -maxdepth 1 -type f 2>/dev/null | sort)
+  fi
 
   if ! check_adapters; then
     failed=1
@@ -343,6 +717,170 @@ doctor() {
   echo "doctor: ok"
 }
 
+cmd_check_run() {
+  local stage="full" base_ref="" head_ref="HEAD" only=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --stage) stage="${2:-}"; shift 2 ;;
+      --base) base_ref="${2:-}"; shift 2 ;;
+      --head) head_ref="${2:-}"; shift 2 ;;
+      --only) only="${2:-}"; shift 2 ;;
+      *) die "check run: unknown argument '$1'" ;;
+    esac
+  done
+  case "$stage" in full | floor | all) ;; *) die "check run: --stage must be full or floor" ;; esac
+  require_jq
+  local resolved base_branch
+  resolved="$(resolve_config)" || exit 2
+  base_branch="$(printf '%s' "$resolved" | jq -r '.baseBranch // "main"')"
+  if [ -z "$base_ref" ]; then
+    if git rev-parse --verify --quiet "origin/$base_branch^{commit}" >/dev/null 2>&1; then
+      base_ref="$(git merge-base "origin/$base_branch" "$head_ref" 2>/dev/null || true)"
+    else
+      base_ref="$(git merge-base "$base_branch" "$head_ref" 2>/dev/null || true)"
+    fi
+  fi
+  [ -n "$base_ref" ] || die "check run: cannot resolve a base ref; pass --base"
+  local base_sha head_sha
+  base_sha="$(git rev-parse --verify "${base_ref}^{commit}" 2>/dev/null)" || die "check run: base '$base_ref' is not a commit"
+  head_sha="$(git rev-parse --verify "${head_ref}^{commit}" 2>/dev/null)" || die "check run: head '$head_ref' is not a commit"
+
+  local checks=() f
+  for f in "$pipeline_dir"/checks/*; do
+    [ -f "$f" ] && [ -x "$f" ] || continue
+    checks+=("$f")
+  done
+  # Pack-provided checks (optional: packs/<name>/checks/<file>).
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    for f in "$pipeline_dir/packs/$p"/checks/*; do
+      [ -f "$f" ] && [ -x "$f" ] || continue
+      checks+=("$f")
+    done
+  done < <(printf '%s' "$resolved" | jq -r '.stack.packs // [] | .[]')
+  if [ -d "$root/.agents/checks" ]; then
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      [ -x "$f" ] && checks+=("$f")
+    done < <(find "$root/.agents/checks" -maxdepth 1 -type f 2>/dev/null | sort)
+  fi
+
+  local all_findings='[]'
+  local results='[]'
+  local tool_fail=0 any_findings=0 ran=0
+  for f in "${checks[@]}"; do
+    local cname
+    cname="$(basename "$f")"
+    if [ -n "$only" ] && [ "$cname" != "$only" ]; then
+      continue
+    fi
+    ran=$((ran + 1))
+    local out err code
+    err="$(mktemp)"
+    set +e
+    out="$(SDLC_CHECK_NAME="$cname" "$f" --base "$base_sha" --head "$head_sha" 2>"$err")"
+    code=$?
+    set -e
+    if [ "$code" -eq 2 ]; then
+      echo "check run: $cname tooling failure: $(tr '\n' ' ' < "$err")" >&2
+      tool_fail=1
+      rm -f "$err"
+      continue
+    fi
+    if ! printf '%s' "$out" | jq -e '.findings | type == "array"' >/dev/null 2>&1; then
+      echo "check run: $cname printed invalid findings JSON: $(printf '%s' "$out" | head -c 200)" >&2
+      echo "check run: $cname stderr: $(tr '\n' ' ' < "$err")" >&2
+      tool_fail=1
+      rm -f "$err"
+      continue
+    fi
+    rm -f "$err"
+    local fjson
+    fjson="$(printf '%s' "$out" | jq -c --arg check "$cname" '{findings: [.findings[] | . + {check: (.check // $check)}]}')"
+    local n
+    n="$(printf '%s' "$fjson" | jq '.findings | length')"
+    if [ "$n" -gt 0 ] || [ "$code" -eq 1 ]; then
+      any_findings=1
+    fi
+    all_findings="$(jq -cn --argjson a "$all_findings" --argjson b "$fjson" '$a + $b.findings')"
+    results="$(jq -cn --argjson a "$results" --arg name "$cname" --argjson exit "$code" --argjson findings "$n" '
+      $a + [{name: $name, exit: $exit, findings: $findings}]')"
+  done
+
+  jq -cn --arg stage "$stage" --arg base "$base_sha" --arg head "$head_sha" \
+    --argjson checks "$results" --argjson findings "$all_findings" \
+    '{stage: $stage, base: $base, head: $head, checks: $checks, findings: $findings}'
+  if [ "$tool_fail" -ne 0 ]; then
+    exit 2
+  fi
+  if [ "$any_findings" -ne 0 ]; then
+    exit 1
+  fi
+  if [ "$ran" -eq 0 ] && [ -n "$only" ]; then
+    die "check run: no check named '$only'"
+  fi
+  exit 0
+}
+
+cmd_init() {
+  require_jq
+  local packs="" profile="web-app" force=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --packs) packs="${2:-}"; shift 2 ;;
+      --profile) profile="${2:-}"; shift 2 ;;
+      --force) force=1; shift ;;
+      *) die "init: unknown argument '$1'" ;;
+    esac
+  done
+  if [ -f "$manifest" ] && [ "$force" -ne 1 ]; then
+    die "init: $manifest already exists (use --force to overwrite)"
+  fi
+  mkdir -p "$(dirname "$manifest")"
+  local pack_array='[]'
+  if [ -n "$packs" ]; then
+    pack_array="$(printf '%s' "$packs" | tr ',' '\n' | jq -R -s 'split("\n") | map(select(length > 0))')"
+  fi
+  local base
+  base="$(jq --arg profile "$profile" --argjson packs "$pack_array" '
+    .profile = $profile | .stack = {packs: $packs}
+    | .commands = {}
+    | del(.paths)
+  ' "$pipeline_dir/templates/sdlc.example.json")"
+  # Merge suggested commands from selected packs without overriding explicit
+  # core defaults (none) or each other's first suggestion.
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    case "$p" in *[!a-z0-9-]* | '') die "init: invalid pack name '$p'" ;; esac
+    local pf="$pipeline_dir/packs/$p/pack.json"
+    [ -f "$pf" ] || die "init: unknown pack '$p'"
+    base="$(jq --slurpfile pack "$pf" '
+      reduce (($pack[0].suggestedCommands // {}) | keys[]) as $k (.;
+        if ($k == "static") then
+          .commands.static = (((.commands.static // []) + ($pack[0].suggestedCommands.static // [])) | unique_by(.id))
+        elif (.commands[$k] == null) then
+          .commands[$k] = $pack[0].suggestedCommands[$k]
+        else . end)
+    ' <<< "$base")"
+  done <<< "$(printf '%s' "$pack_array" | jq -r '.[]')"
+  # Provide a valid skeleton for required fields the consumer must fill.
+  base="$(jq '
+    .docs = (.docs // {agents:"docs/agents",specs:["docs"],glossary:"CONTEXT.md",adrs:"docs/adr"})
+    | .models = ((.models // {}) + {
+        orchestrator: (.models.orchestrator // "orchestrator-a/model-a"),
+        planner: (.models.planner // "orchestrator-a/model-a"),
+        implementer: (.models.implementer // "implementer-b/model-b"),
+        reviewers: (.models.reviewers // [
+          {name:"reviewer-a", model:"reviewer-c/model-c"},
+          {name:"reviewer-b", model:"reviewer-d/model-d"}
+        ])
+      })
+  ' <<< "$base")"
+  printf '%s\n' "$base" | jq . > "$manifest"
+  echo "init: wrote $manifest (profile=$profile, packs=$(printf '%s' "$pack_array" | jq -c .))"
+  echo "init: fill in real models, commands and adapters, then run .agents/pipeline/bin/sdlc doctor"
+}
+
 cmd="${1:-help}"
 shift || true
 
@@ -354,19 +892,44 @@ case "$cmd" in
     usage
     ;;
   config)
-    require_jq
-    [ "${1:-}" = "get" ] || die "usage: sdlc config get <jq-path> [default]"
-    path="${2:-}"
-    [ -n "$path" ] || die "usage: sdlc config get <jq-path> [default]"
-    default="${3:-}"
-    [ -f "$manifest" ] || die "missing .agents/sdlc.json"
-    manifest_field "$path" "$default"
+    sub="${1:-}"
+    shift || true
+    case "$sub" in
+      get)
+        require_jq
+        path="${1:-}"
+        [ -n "$path" ] || die "usage: sdlc config get <jq-path> [default]"
+        default="${2:-}"
+        require_jq
+        config_get "$path" "$default"
+        ;;
+      resolve)
+        resolve_config
+        ;;
+      explain)
+        config_explain "${1:-}"
+        ;;
+      *)
+        die "config: unknown subcommand '$sub' (expected get|resolve|explain)"
+        ;;
+    esac
     ;;
   render-agents)
     render_agents "$@"
     ;;
   doctor)
     doctor
+    ;;
+  init)
+    cmd_init "$@"
+    ;;
+  check)
+    sub="${1:-}"
+    shift || true
+    case "$sub" in
+      run) cmd_check_run "$@" ;;
+      *) die "check: unknown subcommand '$sub' (expected run)" ;;
+    esac
     ;;
   adapter)
     sub="${1:-test}"

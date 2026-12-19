@@ -1,0 +1,91 @@
+{
+  "name": "python",
+  "description": "Python source, test layouts, suppressions and uv / pyproject dependency extraction.",
+  "paths": {
+    "source": [
+      "**/*.py",
+      "**/*.sh",
+      "**/*.sql",
+      "**/*.scss"
+    ],
+    "tests": [
+      "**/test_*.py",
+      "**/*_test.py",
+      "**/tests/**"
+    ],
+    "testsConfig": [
+      "**/conftest.py",
+      "**/pytest.ini",
+      "**/setup.cfg",
+      "**/tox.ini"
+    ],
+    "migrations": [
+      "**/*.sql",
+      "**/migrations/**",
+      "**/*migration*"
+    ],
+    "lockfiles": [
+      "**/uv.lock",
+      "**/requirements.lock",
+      "**/poetry.lock",
+      "**/Pipfile.lock"
+    ]
+  },
+  "suppressions": [
+    {
+      "id": "python.noqa",
+      "pattern": "#[[:space:]]*noqa([^A-Za-z0-9_]|$)"
+    },
+    {
+      "id": "python.type-ignore",
+      "pattern": "#[[:space:]]*type:[[:space:]]*ignore"
+    },
+    {
+      "id": "python.skip",
+      "pattern": "pytest\\.mark\\.skip|unittest\\.skip"
+    },
+    {
+      "id": "python.coverage",
+      "pattern": "#pragma:[[:space:]]*no cover"
+    },
+    {
+      "id": "python.stub",
+      "pattern": "raise NotImplementedError"
+    }
+  ],
+  "assertions": [
+    "expect\\(|assert[A-Za-z]*\\(|\\bassert\\b|\\.should\\b|pytest\\.raises|unittest\\.assert"
+  ],
+  "migrations": {
+    "destructive": [],
+    "nonConcurrentIndex": []
+  },
+  "dependency": {
+    "extractor": "packs/python/deps.sh"
+  },
+  "suggestedCommands": {
+    "install": "uv sync",
+    "static": [
+      {
+        "id": "typecheck",
+        "run": "uv run mypy ."
+      },
+      {
+        "id": "lint",
+        "run": "uv run ruff check ."
+      },
+      {
+        "id": "format",
+        "run": "uv run ruff format --check ."
+      }
+    ],
+    "unit": {
+      "id": "unit",
+      "run": "uv run pytest",
+      "targets": "{targets}",
+      "targetsFrom": "python-module"
+    },
+    "dependencyAudit": "uv run pip-audit"
+  },
+  "fixture": "conformance/fixtures/stacks/django"
+}

@@ -6,8 +6,24 @@
   "required": ["version", "profile", "docs", "commands", "gates", "models"],
   "properties": {
     "version": { "const": 1 },
-    "profile": { "const": "web-app" },
+    "profile": { "enum": ["web-app", "api-service", "library", "cli"] },
     "baseBranch": { "type": "string", "minLength": 1, "default": "main" },
+    "rendering": { "enum": ["mpa", "spa", "hybrid"], "default": "spa" },
+    "stack": {
+      "type": "object",
+      "properties": {
+        "packs": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9-]+$" } }
+      },
+      "additionalProperties": false
+    },
+    "domain": {
+      "type": "object",
+      "properties": {
+        "isolation": { "enum": ["tenant", "org", "user", "none"], "default": "tenant" },
+        "roles": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": false
+    },
     "docs": {
       "type": "object",
       "properties": {
@@ -16,12 +32,47 @@
         "glossary": { "type": "string" },
         "adrs": { "type": "string" },
         "prTemplate": { "type": "string" }
-      }
+      },
+      "additionalProperties": false
     },
     "commands": {
       "type": "object",
-      "required": ["typecheck", "lint", "unit", "build"],
-      "additionalProperties": { "type": "string" }
+      "properties": {
+        "install": { "$ref": "#/$defs/commandOrString" },
+        "static": { "type": "array", "items": { "$ref": "#/$defs/commandEntry" } },
+        "lintChanged": { "$ref": "#/$defs/commandOrString" },
+        "unit": { "$ref": "#/$defs/commandOrString" },
+        "integration": { "$ref": "#/$defs/commandOrString" },
+        "e2e": { "$ref": "#/$defs/commandOrString" },
+        "e2eList": { "$ref": "#/$defs/commandOrString" },
+        "build": { "$ref": "#/$defs/commandOrString" },
+        "coverageChanged": { "$ref": "#/$defs/commandOrString" },
+        "dependencyAudit": { "$ref": "#/$defs/commandOrString" },
+        "deadCode": { "$ref": "#/$defs/commandOrString" },
+        "architecture": { "$ref": "#/$defs/commandOrString" },
+        "performanceSample": { "$ref": "#/$defs/commandOrString" },
+        "prePush": { "$ref": "#/$defs/commandOrString" },
+        "mutation": { "$ref": "#/$defs/commandOrString" },
+        "typecheck": { "$ref": "#/$defs/commandOrString" },
+        "lint": { "$ref": "#/$defs/commandOrString" },
+        "formatCheck": { "$ref": "#/$defs/commandOrString" }
+      },
+      "additionalProperties": false
+    },
+    "waivers": {
+      "type": "object",
+      "description": "Reason per missing required command category (static, unit, build).",
+      "properties": {
+        "static": { "type": "string", "minLength": 1 },
+        "unit": { "type": "string", "minLength": 1 },
+        "build": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "tools": {
+      "type": "object",
+      "description": "Environment tool probes referenced by command `needs`.",
+      "additionalProperties": { "type": "string", "minLength": 1 }
     },
     "gates": {
       "type": "object",
@@ -32,7 +83,16 @@
         "adversarial": { "type": "boolean", "default": true },
         "coverage": { "type": "boolean", "default": true },
         "reviewRounds": { "type": "integer", "minimum": 1, "maximum": 10, "default": 5 }
-      }
+      },
+      "additionalProperties": false
+    },
+    "governance": {
+      "type": "object",
+      "properties": {
+        "ruleEdits": { "enum": ["forbid", "flag-for-human"], "default": "forbid" },
+        "rulesLabel": { "type": "string", "minLength": 1, "default": "needs-human-rules-review" }
+      },
+      "additionalProperties": false
     },
     "tickets": {
       "type": "object",
@@ -40,15 +100,24 @@
         "readyLabel": { "type": "string", "default": "ready-for-agent" },
         "needsInfoLabel": { "type": "string", "default": "needs-info" },
         "closingPattern": { "type": "string", "default": "closes[[:space:]]+#{{issue}}([^0-9]|$)" }
-      }
+      },
+      "additionalProperties": false
     },
     "environment": {
       "type": "object",
       "properties": {
+        "tier": { "enum": ["ephemeral", "leased", "local", "none"], "default": "ephemeral" },
         "checks": { "type": "array", "items": { "type": "string" } },
         "docsOnlyCheck": { "type": "string" },
-        "urlPattern": { "type": "string" }
-      }
+        "checkMap": {
+          "type": "object",
+          "description": "Logical check name -> provider check name.",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
+        "urlPattern": { "type": "string" },
+        "teardownOnFinish": { "type": "boolean", "default": false }
+      },
+      "additionalProperties": false
     },
     "quality": {
       "type": "object",
@@ -59,6 +128,19 @@
         "agentProtectedPaths": { "type": "array", "items": { "type": "string" }, "default": [".agents/**", ".github/**", ".opencode/**"] },
         "strictTypeScript": { "type": "boolean", "default": false },
         "semgrepConfig": { "type": "string" },
+        "allowedSuppressions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "allow": { "type": "array", "items": { "type": "string" } },
+              "requireComment": { "type": "boolean", "default": false }
+            },
+            "additionalProperties": false
+          }
+        },
         "performance": {
           "type": "object",
           "description": "Optional interaction-performance budget; project-specific metrics are allowed.",
@@ -72,7 +154,15 @@
           },
           "additionalProperties": true
         }
-      }
+      },
+      "additionalProperties": false
+    },
+    "agents": {
+      "type": "object",
+      "properties": {
+        "extraSkills": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" } }
+      },
+      "additionalProperties": false
     },
     "models": {
       "type": "object",
@@ -81,21 +171,53 @@
         "orchestrator": { "type": "string", "minLength": 1 },
         "planner": { "type": "string", "minLength": 1 },
         "implementer": { "type": "string", "minLength": 1 },
+        "minReviewers": { "type": "integer", "minimum": 1, "default": 2 },
         "reviewers": {
-          "type": "object",
-          "required": ["glm", "haiku", "qwen"],
-          "properties": {
-            "glm": { "type": "string", "minLength": 1 },
-            "haiku": { "type": "string", "minLength": 1 },
-            "qwen": { "type": "string", "minLength": 1 }
-          },
-          "additionalProperties": { "type": "string", "minLength": 1 }
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": { "type": "string", "minLength": 1 }
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["name", "model"],
+                "properties": {
+                  "name": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
+                  "model": { "type": "string", "minLength": 1 }
+                },
+                "additionalProperties": false
+              }
+            }
+          ]
         }
-      }
+      },
+      "additionalProperties": false
     },
     "adapters": {
       "type": "object",
       "additionalProperties": { "type": "string", "minLength": 1 }
+    }
+  },
+  "$defs": {
+    "commandEntry": {
+      "type": "object",
+      "required": ["run"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "run": { "type": "string", "minLength": 1 },
+        "targets": { "type": "string" },
+        "targetsFrom": { "type": "string" },
+        "needs": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": false
+    },
+    "commandOrString": {
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        { "$ref": "#/$defs/commandEntry" }
+      ]
     }
   }
 }

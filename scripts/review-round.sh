@@ -45,10 +45,10 @@ root="$(git rev-parse --show-toplevel)"
 # shellcheck source=delta-classify.sh
 source "$root/.agents/pipeline/scripts/delta-classify.sh"
 source "$root/.agents/pipeline/scripts/lib.sh"
-dir="$root/.agent/$1"
 [ -n "${1:-}" ] || usage
 
 issue="$1"
+dir="$root/.agent/$issue"
 [[ "$issue" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || {
   echo "review-round: invalid ticket id '$issue'" >&2
   exit 2
@@ -60,7 +60,17 @@ esac
 [ "$max_rounds" -ge 1 ] || max_rounds=5
 file="$dir/reviews.json"
 reports_dir="$dir/reports"
-family_re='^(glm|haiku|qwen)$'
+mapfile -t families < <(sdlc_reviewer_names)
+if [ "${#families[@]}" -eq 0 ]; then
+  families=(glm haiku qwen)
+fi
+is_family() {
+  local f
+  for f in "${families[@]}"; do
+    [ "$f" = "$1" ] && return 0
+  done
+  return 1
+}
 
 mkdir -p "$reports_dir"
 
@@ -116,7 +126,7 @@ start)
     --retry)
       retry="${2:-}"
       [ -n "$retry" ] || {
-        echo "review-round: --retry needs a family (glm|haiku|qwen)" >&2
+        echo "review-round: --retry needs a family (${families[*]})" >&2
         exit 1
       }
       shift 2
@@ -167,8 +177,8 @@ start)
     exit 1
   fi
 
-  if [ -n "$retry" ] && ! [[ "$retry" =~ $family_re ]]; then
-    echo "review-round: unknown reviewer family '$retry' (glm|haiku|qwen)" >&2
+  if [ -n "$retry" ] && ! is_family "$retry"; then
+    echo "review-round: unknown reviewer family '$retry' (${families[*]})" >&2
     exit 1
   fi
 
@@ -298,8 +308,10 @@ start)
         echo "review-round: --resolves needs <family:id>=<commit>, got '$entry'" >&2
         exit 1
       fi
-      if ! [[ "$id" =~ ^(glm|haiku|qwen):[A-Za-z0-9._-]+$ ]]; then
-        echo "review-round: resolve id must be <family:id>, got '$id'" >&2
+      fam="${id%%:*}"
+      rest="${id#*:}"
+      if [ "$fam" = "$id" ] || [ -z "$rest" ] || ! is_family "$fam" || ! [[ "$rest" =~ ^[A-Za-z0-9._-]+$ ]]; then
+        echo "review-round: resolve id must be <family:id> with family in (${families[*]}), got '$id'" >&2
         exit 1
       fi
       if [ -n "${resolved_commit[$id]:-}" ]; then
@@ -345,9 +357,7 @@ start)
     uncovered=""
     while IFS= read -r path; do
       [ -n "$path" ] || continue
-      case "$path" in
-      *.md | docs/* | .agent/*) continue ;;
-      esac
+      if is_doc_path "$path"; then continue; fi
       [ -n "${allowed_path[$path]:-}" ] || uncovered+="$path"$'\n'
     done <<< "$changed"
     if [ -n "$uncovered" ]; then
@@ -396,7 +406,8 @@ start)
     echo "review-round: superseded $superseded open round(s) at an older head" >&2
   fi
 
-  write --argjson n "$next" --arg head "$head" --arg base "$base" --arg at "$(date -Iseconds)" --arg kind "$kind" --argjson resolved "$resolved_json" --arg reason "$reason" '
+  reports_json="$(printf '%s\n' "${families[@]}" | jq -R -s 'split("\n") | map(select(length > 0)) | map({key: ., value: ("reports/review-" + . + ".md")}) | from_entries')"
+  write --argjson n "$next" --arg head "$head" --arg base "$base" --arg at "$(date -Iseconds)" --arg kind "$kind" --argjson resolved "$resolved_json" --arg reason "$reason" --argjson reports "$reports_json" '
     .rounds += [{
       round: $n,
       kind: $kind,
@@ -404,11 +415,7 @@ start)
       base: $base,
       startedAt: $at,
       status: "open",
-      reports: {
-        glm: "reports/review-glm.md",
-        haiku: "reports/review-haiku.md",
-        qwen: "reports/review-qwen.md"
-      },
+      reports: $reports,
       retries: [],
       resolved: $resolved,
       reason: (if $reason == "" then null else $reason end)
@@ -416,7 +423,7 @@ start)
   '
 
   echo "review-round: round $next at ${head:0:7}"
-  echo "  dispatch exactly one subagent per family, all three concurrently"
+  echo "  dispatch exactly one subagent per family, all configured families concurrently"
   echo "  write .agent/$issue/reports/review-<family>.md with **Round:** $next and **Head:** $head"
   ;;
 
@@ -584,8 +591,10 @@ close)
         echo "review-round: --blocking needs <family:id>=<paths>, got '$entry'" >&2
         exit 1
       fi
-      if ! [[ "$id" =~ ^(glm|haiku|qwen):[A-Za-z0-9._-]+$ ]]; then
-        echo "review-round: blocking id must be <family:id>, got '$id'" >&2
+      fam="${id%%:*}"
+      rest="${id#*:}"
+      if [ "$fam" = "$id" ] || [ -z "$rest" ] || ! is_family "$fam" || ! [[ "$rest" =~ ^[A-Za-z0-9._-]+$ ]]; then
+        echo "review-round: blocking id must be <family:id> with family in (${families[*]}), got '$id'" >&2
         exit 1
       fi
       IFS=',' read -r -a path_list <<< "$paths"

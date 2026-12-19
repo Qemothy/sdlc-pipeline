@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "profile": "web-app",
+  "baseBranch": "main",
+  "rendering": "spa",
+  "domain": {
+    "isolation": "tenant",
+    "roles": []
+  },
+  "docs": {
+    "agents": "docs/agents",
+    "specs": [
+      "docs"
+    ],
+    "glossary": "CONTEXT.md",
+    "adrs": "docs/adr"
+  },
+  "commands": {},
+  "gates": {
+    "ux": true,
+    "smoke": true,
+    "e2e": true,
+    "adversarial": true,
+    "coverage": true,
+    "reviewRounds": 5
+  },
+  "tickets": {
+    "readyLabel": "ready-for-agent",
+    "needsInfoLabel": "needs-info",
+    "closingPattern": "closes[[:space:]]+#{{issue}}([^0-9]|$)"
+  },
+  "environment": {
+    "tier": "ephemeral",
+    "checks": [
+      "preview/deploy",
+      "preview/seed",
+      "preview/e2e"
+    ],
+    "docsOnlyCheck": "preview/docs-only",
+    "checkMap": {}
+  },
+  "quality": {
+    "allowlistFile": "scripts/audit-allowlist.json",
+    "coverageScript": "scripts/coverage-changed.ts",
+    "protectedFiles": [
+      "AGENTS.md",
+      ".github/rulesets/main.json"
+    ],
+    "agentProtectedPaths": [
+      ".agents/**",
+      ".github/**",
+      ".opencode/**"
+    ],
+    "strictTypeScript": false,
+    "allowedSuppressions": []
+  },
+  "governance": {
+    "ruleEdits": "forbid",
+    "rulesLabel": "needs-human-rules-review"
+  },
+  "models": {
+    "minReviewers": 2
+  },
+  "paths": {
+    "docs": [
+      ".agent/**",
+      "docs/**",
+      "*.md",
+      "**/*.md"
+    ],
+    "tests": [],
+    "testsConfig": [
+      "scripts/test-integration.*"
+    ],
+    "source": [],
+    "ui": [],
+    "migrations": [],
+    "generated": [],
+    "lockfiles": []
+  }
+}

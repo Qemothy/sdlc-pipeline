@@ -1,0 +1,55 @@
+{
+  "name": "go",
+  "description": "Go source, tests, vet and go.mod dependency extraction.",
+  "paths": {
+    "source": [
+      "**/*.go"
+    ],
+    "tests": [
+      "**/*_test.go",
+      "**/testdata/**"
+    ],
+    "lockfiles": [
+      "**/go.sum"
+    ]
+  },
+  "suppressions": [
+    {
+      "id": "go.nolint",
+      "pattern": "//[[:space:]]*nolint"
+    },
+    {
+      "id": "go.skip",
+      "pattern": "t\\.Skip\\(|testing\\.Short\\("
+    }
+  ],
+  "assertions": [
+    "t\\.(Error|Errorf|Fatal|Fatalf|Fail|FailNow)\\(|assert\\.[A-Za-z]+\\("
+  ],
+  "dependency": {
+    "extractor": "packs/go/deps.sh"
+  },
+  "suggestedCommands": {
+    "static": [
+      {
+        "id": "typecheck",
+        "run": "go vet ./..."
+      },
+      {
+        "id": "lint",
+        "run": "golangci-lint run"
+      }
+    ],
+    "unit": {
+      "id": "unit",
+      "run": "go test ./...",
+      "targets": "{targets}",
+      "targetsFrom": "go-package"
+    },
+    "build": {
+      "id": "build",
+      "run": "go build ./..."
+    }
+  },
+  "fixture": "conformance/fixtures/stacks/go"
+}

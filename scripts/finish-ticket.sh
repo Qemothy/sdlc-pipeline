@@ -36,6 +36,21 @@ if [ -f "$DST/reports/preview.md" ]; then
     | head -1 | sed -E 's/^- URL:[[:space:]]*//' | grep -oE 'https?://[^ )]+' | head -1 || true)"
 fi
 
+# Preview lifecycle: a leased environment is released; an ephemeral one is
+# torn down here only when the manifest opts in. Best-effort: a missing
+# capability never fails the mirror.
+pr="$(jq -r '.pr // empty' "$DST/run.json" 2>/dev/null || true)"
+if [ -n "$pr" ] && [ -x "$REPO/.agents/pipeline/bin/sdlc" ]; then
+  caps="$(SDLC_ROOT="$REPO" "$REPO/.agents/pipeline/bin/sdlc" environment capabilities --json 2>/dev/null || true)"
+  if printf '%s' "$caps" | jq -e '.capabilities | index("release") != null' >/dev/null 2>&1; then
+    SDLC_ROOT="$REPO" "$REPO/.agents/pipeline/bin/sdlc" environment release "$pr" >/dev/null 2>&1 || echo "finish: environment release $pr failed (best-effort)" >&2
+  fi
+  teardown_on_finish="$(SDLC_ROOT="$REPO" "$REPO/.agents/pipeline/bin/sdlc" config get '.environment.teardownOnFinish' 'false' 2>/dev/null || echo false)"
+  if [ "$teardown_on_finish" = "true" ] && printf '%s' "$caps" | jq -e '.capabilities | index("teardown") != null' >/dev/null 2>&1; then
+    SDLC_ROOT="$REPO" "$REPO/.agents/pipeline/bin/sdlc" environment teardown "$pr" >/dev/null 2>&1 || echo "finish: environment teardown $pr failed (best-effort)" >&2
+  fi
+fi
+
 tmp="$(mktemp)"
 jq --arg runId "$runId" --arg pid "$pid" --arg pv "$preview" '
   (if $runId=="" then . else .runId=$runId end)

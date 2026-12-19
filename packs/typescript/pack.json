@@ -1,0 +1,91 @@
+{
+  "name": "typescript",
+  "description": "TypeScript and JavaScript source, tests, suppressions and test config paths.",
+  "paths": {
+    "source": [
+      "**/*.ts",
+      "**/*.tsx",
+      "**/*.js",
+      "**/*.jsx",
+      "**/*.mjs",
+      "**/*.cjs"
+    ],
+    "tests": [
+      "**/*.test.*",
+      "**/*.spec.*",
+      "**/tests/**",
+      "**/test/**",
+      "**/e2e/**",
+      "**/__tests__/**"
+    ],
+    "testsConfig": [
+      "**/vitest.config.*",
+      "**/vitest.*.config.*",
+      "**/playwright.config.*",
+      "**/*playwright*.config.*",
+      "**/jest.config.*"
+    ],
+    "strictSource": [
+      "**/*.ts",
+      "**/*.tsx"
+    ]
+  },
+  "suppressions": [
+    {
+      "id": "typescript.ts-ignore",
+      "pattern": "@ts-ignore|@ts-expect-error|@ts-nocheck|\\bas any\\b"
+    },
+    {
+      "id": "typescript.lint-disable",
+      "pattern": "eslint-disable|biome-ignore|istanbul ignore|// *allow\\("
+    },
+    {
+      "id": "typescript.focus-skip",
+      "pattern": "\\.skip\\(|\\.only\\(|\\.todo\\(|\\bxit\\(|\\bxdescribe\\("
+    },
+    {
+      "id": "javascript.stub",
+      "pattern": "throw new Error\\([^)]*Not implemented|catch[[:space:]]*(\\([^)]*\\))?[[:space:]]*\\{[[:space:]]*\\}"
+    }
+  ],
+  "assertions": [
+    "expect\\(|assert[A-Za-z]*\\(|\\.should\\b"
+  ],
+  "migrations": {
+    "destructive": [],
+    "nonConcurrentIndex": []
+  },
+  "suggestedCommands": {
+    "install": "bun install",
+    "static": [
+      {
+        "id": "typecheck",
+        "run": "bun run typecheck"
+      },
+      {
+        "id": "lint",
+        "run": "bun run lint"
+      },
+      {
+        "id": "format",
+        "run": "bun run format:check"
+      }
+    ],
+    "unit": {
+      "id": "unit",
+      "run": "bun run test",
+      "targets": "{targets}",
+      "targetsFrom": "typescript"
+    },
+    "build": {
+      "id": "build",
+      "run": "bun run build"
+    }
+  },
+  "strictPatterns": {
+    "ts-type-assertion": "[^A-Za-z0-9_]as[[:space:]]+[A-Z][A-Za-z0-9_<>,. ]*[;,)=]?[[:space:]]*$|[^A-Za-z0-9_]as[[:space:]]+[A-Za-z_][A-Za-z0-9_<>,.]*",
+    "ts-non-null-assertion": "[A-Za-z0-9_\\)\\]]![[:space:]]*[.\\[(]",
+    "ts-console": "(^|[^A-Za-z0-9_])console\\.(log|debug|info)\\("
+  },
+  "fixture": "conformance/fixtures/stacks/spa-ts"
+}

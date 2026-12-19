@@ -30,12 +30,11 @@ a spec pointer; an epic never restates the spec.
 
 ## Exit criteria
 - [ ] <observable end state>
-- [ ] <a denial: the wrong Tenant or Role gets nothing>
+- [ ] <a denial: the wrong isolation boundary (tenant/org/user) or role gets nothing, or "None — isolation=none">
 - [ ] <verification: preview walk, automated check, or evidence>
 
 ## Preview scenario
-- Tenants: <slug(s), including a second Tenant for the denial case>
-- Actors: <role A / role B / owner>
+- Actors / boundaries: <roles and isolation-boundary fixtures, including a second boundary for the denial case>
 - Path: <exact clicks or requests>
 - Expected: <what the human should see>
 
@@ -47,7 +46,7 @@ a spec pointer; an epic never restates the spec.
 - [ ] Exit criteria are observable and include a denial
 - [ ] Preview scenario names the actors and path
 - [ ] Fits one milestone and one agent context per child
-- [ ] No open product decision; if one exists, take it to grilling first
+- [ ] No open product decision; if one exists, take it to sdlc-grilling first
 
 ## Notes
 - <links to ADRs, research, prototypes, or measurements>

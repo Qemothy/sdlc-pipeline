@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Core floor check: suppressions, skipped/deleted tests, removed assertions,
+destructive migrations, protected/agent rule edits, allowlist and coverage
+threshold edits, visual baselines and optional strict-TS patterns.
+
+All path classes and patterns come from the resolved configuration (core +
+stack packs + manifest). Prints findings JSON.
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+from _common import (
+    ToolingError,
+    changed_files,
+    compile_patterns,
+    compile_regex,
+    deleted_files,
+    diff_lines,
+    emit,
+    load_config,
+    main_wrapper,
+    matches_compiled,
+    parse_args,
+    repo_root,
+    resolve_refs,
+)
+
+SLEEP_RE = compile_regex(r"(^|[^A-Za-z0-9_])(sleep|waitForTimeout)\(|time\.Sleep\(|Thread\.sleep\(")
+BASELINE_RE = re.compile(
+    r"(^|/)(__screenshots__|snapshots)/|\.snap$|baselines?/.*\.png$"
+)
+
+
+def suppression_allowed(sid: str, content: str, allowed: list[dict]) -> bool:
+    for entry in allowed or []:
+        if entry.get("id") != sid:
+            continue
+        allow = entry.get("allow") or []
+        matched = None
+        if "*" in allow:
+            matched = "*"
+        else:
+            for token in allow:
+                if re.search(
+                    r"(?<![A-Za-z0-9_-])" + re.escape(token) + r"(?![A-Za-z0-9_-])",
+                    content,
+                ):
+                    matched = token
+                    break
+        if matched is None:
+            continue
+        if entry.get("requireComment"):
+            if matched == "*":
+                continue
+            idx = content.find(matched)
+            rest = content[idx + len(matched) :]
+            if not re.search(r"[A-Za-z0-9]", rest):
+                continue
+        return True
+    return False
+
+
+def main(argv: list[str]) -> int:
+    root = repo_root()
+    cfg = load_config(root)
+    args = parse_args(argv)
+    base, head = resolve_refs(root, cfg, args)
+
+    paths = cfg.get("paths") or {}
+    source_rx = compile_patterns(paths.get("source") or [])
+    test_pats = (paths.get("tests") or []) + (paths.get("testsConfig") or [])
+    test_rx = compile_patterns(test_pats)
+    migration_rx = compile_patterns(paths.get("migrations") or [])
+    strict_rx = compile_patterns(paths.get("strictSource") or [])
+
+    quality = cfg.get("quality") or {}
+    governance = cfg.get("governance") or {}
+    rule_edits = governance.get("ruleEdits", "forbid")
+    allowed_suppressions = quality.get("allowedSuppressions") or []
+    suppressions = cfg.get("suppressions") or []
+
+    migrations_cfg = cfg.get("migrations") or {}
+    destructive_patterns = migrations_cfg.get("destructive") or []
+    nonconcurrent_patterns = migrations_cfg.get("nonConcurrentIndex") or []
+    strict_patterns = cfg.get("strictPatterns") or {}
+    strict_ts = bool(quality.get("strictTypeScript"))
+
+    assertion_parts = [p for p in (cfg.get("assertions") or []) if p]
+    assertion_re = compile_regex("|".join(assertion_parts)) if assertion_parts else None
+
+    files = changed_files(root, base, head)
+    added, removed = diff_lines(root, base, head, files)
+
+    findings: list[dict] = []
+    seen: set[tuple[str, str, int]] = set()
+
+    def add(rule: str, file: str, line: int) -> None:
+        key = (rule, file, line)
+        if key in seen:
+            return
+        seen.add(key)
+        findings.append({"rule": rule, "file": file, "line": line, "severity": "error"})
+
+    # 1-2. Added source/test lines.
+    for file, line, content in added:
+        if matches_compiled(file, source_rx):
+            for sup in suppressions:
+                sid = sup.get("id", "")
+                pat = sup.get("pattern")
+                if not pat:
+                    continue
+                try:
+                    matched = compile_regex(pat).search(content)
+                except re.error as exc:
+                    raise ToolingError(f"invalid suppression pattern for {sid}: {exc}") from exc
+                if matched and not suppression_allowed(sid, content, allowed_suppressions):
+                    add("forbidden-pattern", file, line)
+        if matches_compiled(file, test_rx) and SLEEP_RE.search(content):
+            add("sleep-in-test", file, line)
+
+        if matches_compiled(file, migration_rx):
+            for pat in destructive_patterns:
+                if compile_regex(pat, re.IGNORECASE).search(content):
+                    add("destructive-migration", file, line)
+                    break
+            for pat in nonconcurrent_patterns:
+                if compile_regex(pat, re.IGNORECASE).search(content) and "concurrently" not in content.lower():
+                    add("non-concurrent-index", file, line)
+                    break
+
+        if strict_ts and matches_compiled(file, strict_rx):
+            for rule, pat in strict_patterns.items():
+                if rule == "ts-type-assertion":
+                    if compile_regex(pat).search(content) and "as const" not in content:
+                        add(rule, file, line)
+                elif compile_regex(pat).search(content):
+                    add(rule, file, line)
+
+    # 3. Assertions removed from a test file that still exists.
+    if assertion_re:
+        for file, line, content in removed:
+            if matches_compiled(file, test_rx) and (Path(root) / file).is_file():
+                if assertion_re.search(content):
+                    add("assertion-removed", file, line)
+
+    # 4. Deleted test files.
+    for file in deleted_files(root, base, head):
+        if matches_compiled(file, test_rx):
+            add("test-deleted", file, 1)
+
+    # 5. Dependency allowlist additions.
+    allowlist = quality.get("allowlistFile") or ""
+    if allowlist and allowlist != "null":
+        allow_rx = compile_patterns([allowlist])
+        for file, line, _content in added:
+            if matches_compiled(file, allow_rx):
+                add("allowlist-added", file, line)
+
+    # 6. Coverage threshold lines changed.
+    coverage = quality.get("coverageScript") or ""
+    if coverage and coverage != "null":
+        cov_rx = compile_patterns([coverage])
+        for file, line, content in added + removed:
+            if matches_compiled(file, cov_rx) and "threshold" in content.lower():
+                add("coverage-threshold-changed", file, line)
+
+    # 7-8. Protected files and agent-owned config paths.
+    def check_rule_paths(patterns: list[str], rule: str) -> None:
+        rxs = compile_patterns(patterns)
+        for file in files:
+            if not matches_compiled(file, rxs):
+                continue
+            if rule_edits == "flag-for-human":
+                print(f"quality-scan: rule-edit-for-review {file}:1", file=sys.stderr)
+            else:
+                add(rule, file, 1)
+
+    check_rule_paths(quality.get("protectedFiles") or [], "protected-file-edited")
+    check_rule_paths(quality.get("agentProtectedPaths") or [], "agent-config-changed")
+
+    # 9. Visual baselines need a human.
+    for file in files:
+        if BASELINE_RE.search(file):
+            add("visual-baseline-changed", file, 1)
+
+    return emit(findings)
+
+
+if __name__ == "__main__":
+    main_wrapper(main)

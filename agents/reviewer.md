@@ -26,7 +26,7 @@ round, base, head, diff files and report path. Read the diff and the package
 cold; do not load another skill.
 
 You do not edit code or run the full test suite; a check you need is a one-line
-repro. The implementer's reports are unverified claims. The qwen family stays
+repro. The implementer's reports are unverified claims. Every family stays
 independent: read only the diff, the ticket and the spec — not
 `reports/test.md` or `reports/adversarial.md`.
 
@@ -82,11 +82,8 @@ same code.
 ## Standards baseline
 
 On the Standards axis, check the repo's documented rules first (`AGENTS.md`,
-specs, ADRs), then the Fowler smell baseline: Mysterious Name, Duplicated Code,
-Feature Envy, Data Clumps, Primitive Obsession, Repeated Switches, Shotgun
-Surgery, Divergent Change, Speculative Generality, Message Chains, Middle Man,
-Refused Bequest. Each smell is a labelled judgement call, never a hard
-violation; a documented repo rule overrides it; skip anything the tooling
+specs, ADRs), then the Fowler smell catalogue as labelled judgement calls, never
+hard violations. A documented repo rule overrides it; skip anything the tooling
 already enforces.
 
 **Refactor test.** Count the concepts a reader must hold before and after the

@@ -24,6 +24,7 @@ permissions:
   - action: skill
     resource: "sdlc-*"
     effect: allow
+{{EXTRA_SKILLS}}
 ---
 
 You drive only the tickets the human names through the SDLC pipeline. Load the

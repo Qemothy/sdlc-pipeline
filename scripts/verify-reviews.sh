@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Verifies the review gate: one report per family, all three certifying the
-# same reviewed head and the same round, and any later commit in the delta
+# Verifies the review gate: one report per configured family, all certifying
+# the same reviewed head and the same round, and any later commit in the delta
 # touching no source code (docs, evidence, tests, and test config are allowed).
 # A round carried across a clean rebase records its new head as rebasedTo.
 #
@@ -14,6 +14,10 @@ root="$(git rev-parse --show-toplevel)"
 # shellcheck source=../../scripts/delta-classify.sh
 source "$root/.agents/pipeline/scripts/delta-classify.sh"
 source "$root/.agents/pipeline/scripts/lib.sh"
+mapfile -t families < <(sdlc_reviewer_names)
+if [ "${#families[@]}" -eq 0 ]; then
+  families=(glm haiku qwen)
+fi
 base_dir="$root/.agent/$issue"
 dir="$base_dir/reports"
 ledger="$base_dir/reviews.json"
@@ -49,7 +53,7 @@ superseded)
   ;;
 esac
 
-for family in glm haiku qwen; do
+for family in "${families[@]}"; do
   report_rel="$(jq -r --arg family "$family" '.reports[$family] // empty' <<< "$round_json")"
   if [ -z "$report_rel" ]; then
     echo "review-gate: round $round has no report path for $family" >&2
@@ -132,7 +136,7 @@ for family in glm haiku qwen; do
   heads+=("$(git rev-parse "${reported}^{commit}")")
 done
 
-if [ "${#heads[@]}" -ne 3 ]; then
+if [ "${#heads[@]}" -ne "${#families[@]}" ]; then
   exit 1
 fi
 
@@ -173,11 +177,11 @@ if [ "$fail" -ne 0 ]; then
 fi
 
 if [ "$reviewed" = "$head" ]; then
-  echo "review-gate: round $round, three families at $reviewed_short"
+  echo "review-gate: round $round, ${#families[@]} families at $reviewed_short"
 elif [ "$effective_reviewed" != "$reviewed" ] && [ "$effective_reviewed" = "$head" ]; then
-  echo "review-gate: round $round, three families at $reviewed_short (rebased to ${head:0:7})"
+  echo "review-gate: round $round, ${#families[@]} families at $reviewed_short (rebased to ${head:0:7})"
 elif [ "$effective_reviewed" != "$reviewed" ]; then
-  echo "review-gate: round $round, three families at $reviewed_short (rebased to ${effective_reviewed:0:7}; ${delta_kind_after} delta to ${head:0:7})"
+  echo "review-gate: round $round, ${#families[@]} families at $reviewed_short (rebased to ${effective_reviewed:0:7}; ${delta_kind_after} delta to ${head:0:7})"
 else
-  echo "review-gate: round $round, three families at $reviewed_short (${delta_kind_after} delta to ${head:0:7})"
+  echo "review-gate: round $round, ${#families[@]} families at $reviewed_short (${delta_kind_after} delta to ${head:0:7})"
 fi
