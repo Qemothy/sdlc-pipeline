@@ -17,8 +17,7 @@ pipeline repo (pinned as .agents/pipeline submodule in a consumer)
 ├── config/              core-defaults.json (language-neutral defaults)
 ├── packs/               stack packs: data + dependency extractors
 ├── checks/              core check plugins (findings JSON contract)
-├── skills/              portable skills (sdlc-* + prefixed sdlc-grilling /
-│                        sdlc-domain-modeling helpers)
+├── skills/              portable skills (sdlc-*)
 ├── agents/              role agent templates (model/reviewer/skill placeholders)
 ├── scripts/             deterministic gate, evidence, handoff, review scripts
 ├── templates/           default docs/agents/*, PR template, adapter skeletons
@@ -68,8 +67,8 @@ OpenCode discovers the pipeline skills through the project `opencode.json`:
 { "skills": [".agents/pipeline/skills"] }
 ```
 
-Avoid name collisions with repository skills: generic pipeline helpers are
-prefixed (`sdlc-grilling`, `sdlc-domain-modeling`). Add repository skills the
+Avoid name collisions with repository skills: every pipeline skill carries the
+`sdlc-` prefix. Add repository skills the
 implementer agent may load via `agents.extraSkills` in the manifest.
 
 ## Consumer quickstart
