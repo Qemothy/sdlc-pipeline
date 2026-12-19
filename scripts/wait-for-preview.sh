@@ -16,7 +16,6 @@ interval="${PREVIEW_INTERVAL_SECONDS:-15}"
 missing_limit="${PREVIEW_MISSING_POLLS:-2}"
 elapsed=0
 missing=0
-missing_deploy=0
 
 if ! [[ "$pr" =~ ^[1-9][0-9]*$ ]]; then
   echo "preview: pr must be a positive integer (got '$pr')" >&2

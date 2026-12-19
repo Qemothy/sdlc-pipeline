@@ -3,7 +3,7 @@
 # Usage: run-probe.sh <issue> <probe.sh>
 set -euo pipefail
 
-issue="${1:?usage: run-probe.sh <issue> <probe.sh>}"
+: "${1:?usage: run-probe.sh <issue> <probe.sh>}"
 probe="${2:?usage: run-probe.sh <issue> <probe.sh>}"
 [ -f "$probe" ] || { echo "run-probe: no such probe $probe"; exit 2; }
 
