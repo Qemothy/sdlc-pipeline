@@ -15,6 +15,10 @@ ln -s "$pipeline" "$tmp/.agents/pipeline"
 cp -a "$pipeline/conformance/fixtures/adapters" "$tmp/.agents/adapters"
 cp "$pipeline/templates/sdlc.example.json" "$tmp/.agents/sdlc.json"
 cp "$pipeline/templates/docs/agents/ticket-template.md" "$tmp/docs/agents/ticket-template.md"
+# The example manifest names `bun`; stub it so conformance does not depend on the host PATH.
+stubbin="$tmp/.stubbin"; mkdir -p "$stubbin"
+printf '#!/bin/sh\nexit 0\n' > "$stubbin/bun"; chmod +x "$stubbin/bun"
+export PATH="$stubbin:$PATH"
 
 sdlc="$tmp/.agents/pipeline/bin/sdlc"
 export SDLC_ROOT="$tmp"
