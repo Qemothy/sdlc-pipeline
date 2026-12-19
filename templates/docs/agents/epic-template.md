@@ -35,7 +35,6 @@ a spec pointer; an epic never restates the spec.
 
 ## Preview scenario
 - Actors / boundaries: <roles and isolation-boundary fixtures, including a second boundary for the denial case>
-- Actors: <role A / role B / owner>
 - Path: <exact clicks or requests>
 - Expected: <what the human should see>
 

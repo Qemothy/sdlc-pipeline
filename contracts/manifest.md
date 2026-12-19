@@ -16,78 +16,8 @@ shows its value and contributing sources (core, packs, manifest). Pack arrays
 overrides scalars and replaces arrays it declares. Stack knowledge belongs in
 `packs/<name>/pack.json`; core scripts and checks carry none.
 
-```json
-{
-  "version": 1,
-  "profile": "web-app",
-  "baseBranch": "main",
-  "rendering": "spa",
-  "stack": { "packs": ["typescript", "node", "react-spa", "postgres"] },
-  "domain": { "isolation": "tenant", "roles": [] },
-  "docs": {
-    "agents": "docs/agents",
-    "specs": ["docs"],
-    "glossary": "CONTEXT.md",
-    "adrs": "docs/adr"
-  },
-  "commands": {
-    "install": "bun install",
-    "static": [
-      { "id": "typecheck", "run": "bun run typecheck" },
-      { "id": "lint", "run": "bun run lint" },
-      { "id": "format", "run": "bun run format:check" }
-    ],
-    "lintChanged": "bun run lint",
-    "unit": { "id": "unit", "run": "bun run test", "targets": "{targets}", "targetsFrom": "typescript" },
-    "integration": { "id": "integration", "run": "bun run test:integration" },
-    "e2e": { "id": "e2e", "run": "bun run test:e2e" },
-    "e2eList": { "id": "e2eList", "run": "bun run test:e2e -- --list" },
-    "build": { "id": "build", "run": "bun run build" },
-    "coverageChanged": "bun run coverage:changed",
-    "dependencyAudit": { "id": "dependencyAudit", "run": "bun run audit:deps" },
-    "prePush": "bun run pre-push"
-  },
-  "tools": { "postgres": "pg_isready -q" },
-  "gates": {
-    "ux": true, "smoke": true, "e2e": true,
-    "adversarial": true, "coverage": true, "reviewRounds": 5
-  },
-  "governance": { "ruleEdits": "forbid", "rulesLabel": "needs-human-rules-review" },
-  "tickets": {
-    "readyLabel": "ready-for-agent",
-    "needsInfoLabel": "needs-info",
-    "closingPattern": "closes[[:space:]]+#{{issue}}([^0-9]|$)"
-  },
-  "environment": {
-    "tier": "ephemeral",
-    "checks": ["preview/deploy", "preview/seed", "preview/e2e"],
-    "docsOnlyCheck": "preview/docs-only",
-    "checkMap": { "preview/deploy": "Preview / deploy" },
-    "teardownOnFinish": false
-  },
-  "quality": {
-    "allowlistFile": "scripts/audit-allowlist.json",
-    "coverageScript": "scripts/coverage-changed.ts",
-    "protectedFiles": ["AGENTS.md", ".github/rulesets/main.json"],
-    "agentProtectedPaths": [".agents/**", ".github/**", ".opencode/**"],
-    "strictTypeScript": false,
-    "allowedSuppressions": [
-      { "id": "python.noqa", "allow": ["PLC0415"], "requireComment": true }
-    ]
-  },
-  "agents": { "extraSkills": ["my-repo-skill"] },
-  "models": {
-    "orchestrator": "provider/model-a",
-    "planner": "provider/model-a",
-    "implementer": "provider/model-b",
-    "minReviewers": 2,
-    "reviewers": [
-      { "name": "reviewer-a", "model": "provider-review-a/model-a" },
-      { "name": "reviewer-b", "model": "provider-review-b/model-b" }
-    ]
-  }
-}
-```
+Full example: `templates/sdlc.example.json` (`sdlc init --packs ...` scaffolds
+one). Fields below are the reference; `sdlc doctor` rejects unknown keys.
 
 ## Fields
 
@@ -157,5 +87,4 @@ overrides scalars and replaces arrays it declares. Stack knowledge belongs in
   `sdlc render-agents` writes `.opencode/agents/*.md` from pipeline templates
   and these values.
 
-Unknown or misspelled manifest keys are rejected by `sdlc doctor`. Credentials
-never belong in this file.
+Credentials never belong in this file.

@@ -94,32 +94,14 @@ implementer agent may load via `agents.extraSkills` in the manifest.
 
 ## Capabilities
 
-The dispatcher exposes four consumer-implemented capabilities:
-`tickets`, `codehost`, `ci`, and `environment`. See `contracts/adapters.md`
-for verbs, JSON shapes, exit codes, optional fallbacks, and the preview
-environment contract (tiers, provision, url/hosts/actors, seed, wait-healthy
-identity, logs, lease/release, teardown).
+The dispatcher exposes four consumer-implemented capabilities: `tickets`,
+`codehost`, `ci`, `environment` (`contracts/adapters.md`).
 
-Key stack-agnostic mechanics:
+Key mechanics live in their contracts, not here:
 
-- **Typed commands**: `commands.static` is a list of `{id, run}`; `unit`,
-  `build` and others are strings or `{id, run, targets, targetsFrom, needs}`.
-  `doctor` requires categories `static`, `unit`, `build` (or an explicit
-  `waivers.<category>` reason) and validates `needs` tool probes.
-- **Checks**: `sdlc check run --stage full` executes core, pack and
-  `.agents/checks/*` plugins and aggregates findings JSON.
-- **Stack packs**: `typescript`, `node`, `react-spa`, `vanilla-js`, `postgres`,
-  `python`, `django`, `go`, `rust`; each ships a fixture pointer and extractor
-  where relevant.
-- **Profiles and tiers**: `web-app`, `api-service`, `library`, `cli` choose gate
-  defaults; `environment.tier` supports ephemeral, leased (lease/release),
-  local and none previews.
-- **Domain & rendering**: `domain.isolation` (`tenant|org|user|none`) and
-  `domain.roles` drive denial checks; `rendering` (`mpa|spa|hybrid`) drives
-  interaction-performance and UX/smoke wording.
-- **Governance**: `governance.ruleEdits` is `forbid` or `flag-for-human`
-  (handoff labels the PR `needs-human-rules-review`); suppression exceptions
-  are allowlisted by pack id/code plus required comment.
+- **Manifest, typed commands, gates, profiles, governance** — `contracts/manifest.md`
+- **Stack packs, profiles and tiers, domain/rendering** — `docs/stack-packs.md`
+- **Checks and consumer check plugins** — `contracts/checks.md`
 
 ## Development
 

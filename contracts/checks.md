@@ -30,10 +30,7 @@ handoff.
 
 ## Mappings
 
-- `sdlc config resolve` merges core defaults, selected stack packs and the
-  manifest. Core scripts and checks read path classes, suppression patterns,
-  assertion patterns, migration patterns and dependency extractors from that
-  resolved configuration; they do not hardcode language extensions.
-- `scripts/check-portability.sh` fails CI when the stack-independent core
-  scripts hardcode a source file extension or language toolchain name. A
-  deliberate bridge line may carry the marker `portability-allow`.
+Path classes, suppression/assertion patterns, migration patterns and dependency
+extractors come from resolved config (`sdlc config resolve`), never hardcoded in
+core scripts. Resolution, pack layout and the portability rule live in
+`docs/stack-packs.md`.

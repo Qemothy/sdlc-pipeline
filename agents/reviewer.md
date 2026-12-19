@@ -82,11 +82,8 @@ same code.
 ## Standards baseline
 
 On the Standards axis, check the repo's documented rules first (`AGENTS.md`,
-specs, ADRs), then the Fowler smell baseline: Mysterious Name, Duplicated Code,
-Feature Envy, Data Clumps, Primitive Obsession, Repeated Switches, Shotgun
-Surgery, Divergent Change, Speculative Generality, Message Chains, Middle Man,
-Refused Bequest. Each smell is a labelled judgement call, never a hard
-violation; a documented repo rule overrides it; skip anything the tooling
+specs, ADRs), then the Fowler smell catalogue as labelled judgement calls, never
+hard violations. A documented repo rule overrides it; skip anything the tooling
 already enforces.
 
 **Refactor test.** Count the concepts a reader must hold before and after the

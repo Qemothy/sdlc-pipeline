@@ -568,16 +568,10 @@ out="$(bash "$pipeline/scripts/check-portability.sh" "$ptmp" 2>&1)"; code=$?
 assert_eq "portability lint flags hardcoded extension" "$code" 1
 assert_contains "portability lint names file and line" "$out" "scripts/bad.sh:1"
 
-# stage addenda in stage skills
-missing_addenda=""
-for sk in "$pipeline"/skills/sdlc-*/SKILL.md; do
-  st="$(basename "$(dirname "$sk")")"; st="${st#sdlc-}"
-  case "$st" in intake|plan|implement|check|test|security|adversarial|ux|review|preview|smoke|pr) ;;
-    *) continue ;;
-  esac
-  grep -q "docs/agents/stages/$st.md" "$sk" || missing_addenda+="$st "
-done
-assert_eq "every stage skill references its optional addendum" "$missing_addenda" ""
+# stage addenda are owned once by the implementer agent prompt
+grep -q 'docs/agents/stages/<stage>.md' "$pipeline/agents/implementer.md" \
+  || missing_addenda=yes
+assert_eq "implementer prompt references the optional stage addenda" "${missing_addenda:-}" ""
 
 # governance flag-for-human handoff labeling
 repo="$(new_repo gov-label)"

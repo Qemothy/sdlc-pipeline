@@ -20,7 +20,6 @@ The shape of an implementation ticket. Work-item authoring skills write this;
 
 ## Preview scenario
 - Actors / boundaries: <roles and isolation-boundary fixtures (e.g. tenants/orgs/users), including a second boundary for the denial case when isolation is not none>
-- Actors: <roles>
 - Path: <exact clicks or requests>
 - Expected: <what the human should see>
 

@@ -17,5 +17,5 @@ failure mode. Not a whole-app audit.
 - **Failures are observable in tests:** the error path asserted in a test also
   emits the log/metric the checklist claims.
 
-Record the checklist result under `## Observability` in `reports/plan.md` or
-`reports/security.md`; "no new path" is a valid written result.
+Record the checklist result under `## Observability` in `.agent/<issue>/plan.md` or
+`.agent/<issue>/reports/security.md`; "no new path" is a valid written result.
