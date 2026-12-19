@@ -45,7 +45,7 @@ and domain knowledge stay in `AGENTS.md`, specs, `CONTEXT.md`, and ADRs.
   "environment": {
     "checks": ["preview/deploy", "preview/seed", "preview/e2e"],
     "docsOnlyCheck": "preview/docs-only",
-    "urlPattern": "^https://antidotum-pr-{{pr}}\\.[a-z0-9-]+\\.workers\\.dev$"
+    "urlPattern": "^https://pr-{{pr}}\\.preview\\.example\\.com$"
   },
   "quality": {
     "allowlistFile": "scripts/audit-allowlist.json",
@@ -100,7 +100,16 @@ and domain knowledge stay in `AGENTS.md`, specs, `CONTEXT.md`, and ADRs.
   uses the pipeline defaults and skips absent files. `quality.performance`
   optionally holds the interaction-performance budget (a `doc` path plus numeric
   metrics such as `clickToShellMs`, `lcpMs`, `inpMs`, `clientGzipGrowthBytes`,
-  `dataRoundTrips`; project-specific keys are allowed).
+  `dataRoundTrips`; project-specific keys are allowed). `quality.strictTypeScript`
+  (default `false`) also flags new `as` casts, non-null assertions and
+  `console.log/debug/info`. `quality.agentProtectedPaths` (default
+  `.agents/**`, `.github/**`, `.opencode/**`) are paths an agent must not edit;
+  a diff touching them fails the floor scan for a human. `quality.semgrepConfig`
+  optionally names a Semgrep config used by `scripts/security-scan.sh`.
+- Unknown or misspelled manifest keys are rejected by `sdlc doctor` rather than
+  silently falling back to defaults. `commands.deadCode`, `commands.architecture`,
+  `commands.performanceSample` and `commands.dependencyAudit` are optional steps
+  run by the full check when defined.
 - `models` — per-role OpenCode model IDs. Agents are owned by the pipeline;
   `sdlc render-agents` writes `.opencode/agents/*.md` from pipeline templates
   and these values. Reviewer models must differ from the implementer model.

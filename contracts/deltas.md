@@ -1,0 +1,24 @@
+# Delta discipline (single owner)
+
+This file is the one place the delta rules live. Skills reference it instead of
+restating it; `scripts/delta-classify.sh` is the enforcement.
+
+After a gate certifies a head, a later commit is classified:
+
+| Delta | What changed | What must re-run |
+|---|---|---|
+| `none` | same tree | nothing |
+| `docs-only` | `.agent/**`, `docs/**`, `*.md` only | nothing; stamps and the review round carry forward |
+| `test-only` | only tests, test config, docs, evidence | only the affected test tier at the new head, recorded with `evidence.sh`; no new review round after a pass; no re-run of build/audit or deep stages |
+| `source` | any product source file | the full gate again; a review pass is reopened by a new round at the new head |
+
+Rules that follow from the table:
+
+- A pure rebase with the same source changes (test/docs adaptation allowed) is
+  carried with `review-round.sh rebase <issue> <head> --reason <text>`. It does
+  not open a round. A rebase whose conflict resolution changed source does.
+- Never reset `reviews.json` or re-stamp a gate to make a delta pass.
+- `verify-reviews.sh` and `verify-handoff.sh` re-classify the delta themselves;
+  an agent's claim about the delta is not evidence.
+- The review round is closed by `gate.sh <issue> review <status>`; the review
+  gate refuses `pass` unless `verify-reviews.sh` exits 0 at the head.

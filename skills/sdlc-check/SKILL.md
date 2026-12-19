@@ -15,7 +15,8 @@ line of output.
 
 ## Fast
 
-Exact commands from `.agents/sdlc.json` `commands` (mirrored in
+This is the one definition of the fast tier; `sdlc-implement` calls it after
+every slice. Exact commands from `.agents/sdlc.json` `commands` (mirrored in
 `AGENTS.md` §Commands):
 
 - `.commands.typecheck`
@@ -38,7 +39,14 @@ Run, in this order, failing fast:
    that reason) — fails on unreferenced production modules
 7. `.commands.coverageChanged` (when `.gates.coverage` is true; when false,
    record the coverage step `skip` with that reason)
-8. forbidden-pattern scan:
+8. `.commands.architecture` (when defined) — design-guard tests for allowed
+   module dependencies and project conventions
+9. `scripts/security-scan.sh` — diff secret patterns (redacted), gitleaks and
+   Semgrep when installed; an installed scanner that fails is a tooling failure,
+   never a silent pass
+10. `scripts/ui-values.sh` when the diff touches UI files — raw colour literals
+    and arbitrary pixel values added to UI files fail (tokens only)
+11. forbidden-pattern scan:
 
 ```sh
 bash .agents/pipeline/scripts/quality-scan.sh   # defaults to origin/<baseBranch>
@@ -49,10 +57,15 @@ The scan fails on any newly added `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck
 "allow" comment. A suppression added by this diff is a gate failure, not a
 style opinion.
 
-The same scan also fails on a stub (`throw new Error(... Not implemented`) or an
-empty `catch {}` added to source; on a deleted test file; on any new entry in
-the configured `.quality.allowlistFile`; on a changed coverage-threshold line;
-and on any line removed from a configured `.quality.protectedFiles` path.
+The same scan also fails on a stub or empty `catch {}` added to source; on a
+newly added `sleep()`/`waitForTimeout()` in tests; on assertions removed from a
+test file that still exists; on a deleted test file; on any new entry in the
+configured `.quality.allowlistFile`; on a changed coverage-threshold line; on
+any line removed from a configured `.quality.protectedFiles` path; on changes
+to `.quality.agentProtectedPaths` (the agent changing its own rules); on a
+visual snapshot baseline changed without a human; on destructive migration
+statements (`DROP`, `RENAME`, `SET NOT NULL`, non-concurrent `CREATE INDEX`).
+Findings print `file:line` and the rule name only — never the matched text.
 `handoff.sh` re-runs the scan against the ticket's base, so this stamp is never
 the only check.
 
@@ -75,7 +88,12 @@ The full gate runs once at the source head. After it:
 
 If the diff touches the dependency manifest or lockfile:
 
-- One dependency per change. A bulk bump is refused; split it.
+- One dependency per change. A bulk bump is refused; split it. `scripts/dep-guard.sh`
+  runs over the diff and fails a bulk addition or a new dependency with install
+  hooks that is not human-allowlisted.
+- Install with lifecycle scripts disabled (`--ignore-scripts`) and commit the
+  package-manager policy; review new dependencies for release age, provenance
+  and typosquatting — advisory audits do not see a freshly malicious package.
 - Read the changelog for every bumped package, and the migration notes for any
   major version. Semver is a promise the maintainer may not have kept.
 - Review the lockfile diff for transitive changes. Never hand-edit the lockfile;

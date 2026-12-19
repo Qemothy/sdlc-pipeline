@@ -31,6 +31,14 @@ AC without leaving the tree red between slices.
   check the official documentation for the pinned version and cite the URL in
   the plan. A stale API assumption is a plan defect, not an implementation
   detail.
+- **Money and concurrency invariants.** When a slice touches money, credits,
+  quotas or concurrency, state the invariant in the plan and name its guard: a
+  deterministic race test, a statechart, or a formal check (property/invariant
+  test) — whichever the project can run; a `TLA+`-style spec is a bonus, the
+  runnable guard is the requirement.
+- **Domain language.** Use `domain-modeling` when a term is fuzzy or a decision
+  is hard to reverse (glossary term in `CONTEXT.md`, ADR sparingly); use
+  `grilling` when the ticket leaves a product decision open.
 
 ## Pre-flight scan
 
@@ -57,7 +65,12 @@ From the diff the ticket implies, list what the later deep stages must cover:
 - user-visible surfaces (a11y, screenshots, interaction performance: pending
   feedback, in-place updates, shell-first/navigation timing),
 - money/credits/time/locale/files/webhooks touched (adversarial families),
-- queries added (N+1, indexes, round-trip/statement bounds).
+- queries added (N+1, indexes, round-trip/statement bounds; `EXPLAIN ANALYZE`
+  before/after required for a query fix),
+- observability surface (logs, metrics, traces, alerts, health — use
+  `docs/checklists/observability.md` when the project ships it),
+- architecture guard: does the slice add a dependency across a forbidden module
+  edge (`commands.architecture`), or need `docs/agents/architecture.md` updated?
 
 Also list the inputs and conditions the spec is **silent** on that a reasonable
 user would still expect to work — one line each, pinned to the slice whose test
@@ -90,7 +103,8 @@ Write `.agent/<issue>/plan.md`:
 - <input or condition the spec is silent on>: <expected behaviour> · owner: Slice <n>
 
 ## Interaction performance
-- <journey → budget → deterministic guard / preview evidence artifact> · or `None — no UI, data-path, or navigation change`
+- <journey → budget → deterministic guard → perf-sample artifact> · see
+  `contracts/interaction-performance.md`; or `None — no UI, data-path, or navigation change`
 
 ## Pre-flight
 | Slices | Shared file/interface | Produces | Consumes | Finding | Ruling |

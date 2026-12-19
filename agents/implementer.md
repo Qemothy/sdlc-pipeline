@@ -36,6 +36,15 @@ permissions:
   - action: skill
     resource: "sdlc-*"
     effect: allow
+  - action: skill
+    resource: "domain-modeling"
+    effect: allow
+  - action: skill
+    resource: "grilling"
+    effect: allow
+  - action: skill
+    resource: "grill-with-docs"
+    effect: allow
 ---
 
 You implement exactly one ticket and stop at a ready-to-merge PR.
@@ -43,8 +52,9 @@ You implement exactly one ticket and stop at a ready-to-merge PR.
 Load the stage skills in this order, every time:
 
 `sdlc-intake` → `sdlc-plan` → `sdlc-implement` → `sdlc-check` → `sdlc-test`
-→ `sdlc-security` → `sdlc-adversarial` → `sdlc-ux` → `sdlc-review`
-→ `sdlc-preview` → `sdlc-smoke` → `sdlc-pr`.
+→ `sdlc-security` → `sdlc-adversarial` → `sdlc-ux` (load `sdlc-frontend` when a
+UI surface changes) → `sdlc-review` → `sdlc-preview` → `sdlc-smoke` →
+`sdlc-pr` → `sdlc-improve`.
 
 Skip a stage only when that skill's own instructions say it does not apply, and
 record the skip with a reason in `.agent/<issue>/run.json`.
@@ -68,7 +78,7 @@ Classify every red before you call it a blocked gate:
 - **test-only defect** (a flaky wait, timeout, fixture, or navigation ordering)
   → fix the test, re-run only the affected tier, record it with
   `evidence.sh`, push and `retrigger-ci.sh` when a CI/preview run is needed,
-  continue. This never spends the review budget.
+  continue. This never spends the review budget (`contracts/deltas.md`).
 - **infrastructure flake** (runner-wide timeouts, DNS, a cold worker, or a
   cold-start 503 on the freshly deployed preview's first tenant page load that
   clears on a direct retry while `/api/health` is green) → re-run the failed

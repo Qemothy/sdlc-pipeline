@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sdlc-pipeline/contracts/schemas/perf-sample.schema.json",
+  "title": "Preview performance sample",
+  "type": "object",
+  "required": ["metric", "limiter", "verdict", "runs", "baseline", "candidate"],
+  "properties": {
+    "metric": { "type": "string", "minLength": 1 },
+    "unit": { "type": "string" },
+    "limiter": { "type": "string", "minLength": 1 },
+    "verdict": { "enum": ["improved", "regressed", "unchanged", "inconclusive"] },
+    "budget": { "type": "number" },
+    "runs": {
+      "type": "array",
+      "minItems": 5,
+      "description": "At least 5 runs alternating A (baseline) and B (candidate).",
+      "items": {
+        "type": "object",
+        "required": ["run", "arm", "value"],
+        "properties": {
+          "run": { "type": "number" },
+          "arm": { "enum": ["A", "B"] },
+          "value": { "type": "number" }
+        }
+      }
+    },
+    "baseline": { "$ref": "#/$defs/summary" },
+    "candidate": { "$ref": "#/$defs/summary" },
+    "artifact": { "type": "string", "description": "Path to the raw tool output this summarizes." }
+  },
+  "$defs": {
+    "summary": {
+      "type": "object",
+      "required": ["median", "min", "max"],
+      "properties": {
+        "median": { "type": "number" },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "samples": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

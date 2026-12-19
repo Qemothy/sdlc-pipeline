@@ -101,6 +101,23 @@ fi
 if [ ! -f "$dir/implement.md" ]; then
   echo "handoff: missing .agent/$issue/implement.md (resume ledger and rulings)" >&2
   fail=1
+else
+  # Every Ruling: recorded in implement.md must reach the PR body. A ruling
+  # that dies with the workspace was a decision made in secret.
+  missing_rulings=""
+  while IFS= read -r ruling; do
+    [ -n "$ruling" ] || continue
+    ruling="${ruling#*Ruling:}"
+    ruling="$(printf '%s' "$ruling" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+    [ -n "$ruling" ] || continue
+    if [ ! -f "$dir/pr-body.md" ] || ! grep -qF -- "$ruling" "$dir/pr-body.md"; then
+      missing_rulings+="  - $ruling"$'\n'
+    fi
+  done < <(grep -oE 'Ruling:.*' "$dir/implement.md" || true)
+  if [ -n "$missing_rulings" ]; then
+    printf 'handoff: implement.md rulings missing from pr-body.md:\n%s' "$missing_rulings" >&2
+    fail=1
+  fi
 fi
 
 # The PR body is the human's record. Its closure line is what closes the ticket
@@ -223,6 +240,30 @@ if [ -z "$floor_base" ]; then
   fail=1
 elif ! bash "$root/.agents/pipeline/scripts/quality-scan.sh" "$floor_base"; then
   echo "handoff: the floor scan found a bar-lowering change; fix it (there is no waiver)" >&2
+  fail=1
+fi
+
+# The security scan is re-run here like the floor scan: a secret or a
+# high-severity static finding cannot ride on an earlier green stamp.
+if [ -n "$floor_base" ] && [ -f "$root/.agents/pipeline/scripts/security-scan.sh" ]; then
+  if ! bash "$root/.agents/pipeline/scripts/security-scan.sh" "$floor_base"; then
+    echo "handoff: the security scan found a finding; fix it (there is no waiver)" >&2
+    fail=1
+  fi
+fi
+
+# A performance sample artifact, when present, must satisfy the benchmark
+# contract. When the project declares a budget and the UX gate passed (the
+# diff touched a UI/data/navigation surface), the artifact is required.
+perf_artifact="$dir/evidence/perf-sample.json"
+perf_budget="$(sdlc_manifest_get ".quality.performance" "" 2>/dev/null || true)"
+if [ -f "$perf_artifact" ]; then
+  if ! bash "$root/.agents/pipeline/scripts/check-perf-sample.sh" "$perf_artifact"; then
+    echo "handoff: evidence/perf-sample.json violates the performance sample contract" >&2
+    fail=1
+  fi
+elif [ -n "$perf_budget" ] && [ "$perf_budget" != "null" ] && [ "$(jq -r '.ux.status // empty' "$gates" 2>/dev/null || true)" = "pass" ]; then
+  echo "handoff: the project declares quality.performance and the ux gate passed, but evidence/perf-sample.json is missing (noise rule / median-of-5 artifact)" >&2
   fail=1
 fi
 

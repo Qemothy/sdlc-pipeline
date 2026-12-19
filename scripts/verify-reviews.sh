@@ -80,6 +80,25 @@ for family in glm haiku qwen; do
     fail=1
   fi
 
+  # Every blocking finding must carry a repro: a one-line command or exact
+  # code path a human can re-run. A blocking finding without a repro is an
+  # opinion and cannot be verified.
+  no_repro="$(awk -F'|' '
+    /^\|/ {
+      sev = $4; repro = $8
+      gsub(/^[ \t]+|[ \t]+$/, "", sev)
+      gsub(/^[ \t]+|[ \t]+$/, "", repro)
+      if (sev == "blocking" && (repro == "" || repro == "-" || repro == "—" || tolower(repro) == "none")) {
+        print NR ": missing Repro"
+      }
+    }
+  ' "$report" || true)"
+  if [ -n "$no_repro" ]; then
+    echo "review-gate: $report_rel has blocking finding(s) without a Repro command:" >&2
+    printf '%s\n' "$no_repro" >&2
+    fail=1
+  fi
+
   line="$(grep -m1 -E '^\*\*Head:\*\*' "$report" || true)"
   if [ -z "$line" ]; then
     echo "review-gate: $report_rel has no **Head:** line" >&2

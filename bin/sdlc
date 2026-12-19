@@ -120,9 +120,36 @@ render_agents() {
 
   for tpl in "$templates_dir"/*.md; do
     [ -f "$tpl" ] || continue
-    local name role model out tmp
+    local name role model out tmp family
     name="$(basename "$tpl")"
     role="${name%.md}"
+    # One reviewer template renders the three family agents.
+    if [ "$role" = "reviewer" ]; then
+      for family in glm haiku qwen; do
+        model="$(role_model "reviewer-$family")"
+        if [ -z "$model" ] || [ "$model" = "null" ]; then
+          die "manifest has no model for role 'reviewer-$family'"
+        fi
+        tmp="$(mktemp)"
+        MODEL="$model" FAMILY="$family" awk '{ gsub(/\{\{MODEL\}\}/, ENVIRON["MODEL"]); gsub(/\{\{FAMILY\}\}/, ENVIRON["FAMILY"]); print }' "$tpl" > "$tmp"
+        out="$dest/reviewer-$family.md"
+        if [ "$check" -eq 1 ]; then
+          if [ ! -f "$out" ]; then
+            echo "drift: missing $out (run: .agents/pipeline/bin/sdlc render-agents)" >&2
+            drifted=1
+          elif ! cmp -s "$tmp" "$out"; then
+            echo "drift: $out differs from pipeline template $name (run: .agents/pipeline/bin/sdlc render-agents)" >&2
+            drifted=1
+          fi
+          rm -f "$tmp"
+        else
+          mkdir -p "$dest"
+          mv "$tmp" "$out"
+          echo "rendered .opencode/agents/reviewer-$family.md"
+        fi
+      done
+      continue
+    fi
     model="$(role_model "$role")"
     if [ -z "$model" ] || [ "$model" = "null" ]; then
       die "manifest has no model for role '$role'"
@@ -210,6 +237,24 @@ doctor() {
   jq empty "$manifest" 2>/dev/null || die ".agents/sdlc.json is not valid JSON"
   local failed=0
 
+  # Unknown keys are rejected: a typo must not silently fall back to a default.
+  local unknown
+  unknown="$(jq -r '
+    def allowed($obj; $keys): ($obj == null) or (($obj | type == "object") and (($obj | keys) | all(. as $k | $keys | index($k))));
+    [
+      (if (allowed(.docs; ["agents","specs","glossary","adrs","prTemplate"])) then empty else "docs" end),
+      (if (allowed(.gates; ["ux","smoke","e2e","adversarial","coverage","reviewRounds"])) then empty else "gates" end),
+      (if (allowed(.tickets; ["readyLabel","needsInfoLabel","closingPattern"])) then empty else "tickets" end),
+      (if (allowed(.environment; ["checks","docsOnlyCheck","urlPattern"])) then empty else "environment" end),
+      (if (allowed(.quality; ["allowlistFile","coverageScript","protectedFiles","agentProtectedPaths","performance","strictTypeScript","semgrepConfig"])) then empty else "quality" end),
+      (if (allowed(.models; ["orchestrator","planner","implementer","reviewers"])) then empty else "models" end),
+      ((keys - ["version","profile","baseBranch","docs","commands","gates","tickets","environment","quality","models","adapters"]) | .[])
+    ] | .[]' "$manifest" 2>/dev/null || echo "manifest")"
+  if [ -n "$unknown" ]; then
+    echo "doctor: unknown or misspelled manifest key(s): $(printf '%s' "$unknown" | tr '\n' ' ')" >&2
+    failed=1
+  fi
+
   if ! jq -e '
     .version == 1
     and (.profile | type == "string" and length > 0)
@@ -229,6 +274,28 @@ doctor() {
     echo "doctor: manifest missing required fields (version=1, profile, docs, commands {typecheck,lint,unit,build}, gates, models)" >&2
     failed=1
   fi
+
+  # A gate command that cannot fail is not a gate: refuse no-op commands and
+  # a missing executable for the required commands.
+  local cmd_name cmd_bin
+  for cmd_name in typecheck lint unit build; do
+    cmd_bin="$(manifest_field ".commands.$cmd_name" "")"
+    case "$(printf '%s' "$cmd_bin" | tr -d '[:space:]')" in
+      ""|"true"|":"|"true;"|"exit0"|"echo"*)
+        echo "doctor: commands.$cmd_name is a no-op ('$cmd_bin'); a gate command must be able to fail" >&2
+        failed=1
+        continue
+        ;;
+    esac
+    local first="${cmd_bin%% *}"
+    case "$first" in
+      *=*) continue ;;
+    esac
+    if ! command -v "$first" >/dev/null 2>&1; then
+      echo "doctor: commands.$cmd_name starts with '$first' which is not on PATH" >&2
+      failed=1
+    fi
+  done
 
   local planner_model
   planner_model="$(manifest_field ".models.planner" "")"

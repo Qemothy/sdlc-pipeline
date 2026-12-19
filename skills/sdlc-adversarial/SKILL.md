@@ -7,7 +7,10 @@ disable-model-invocation: true
 # Adversarial
 
 Your job is to make this feature fail. Every attempt must be reproducible by a
-human from the command line. No speculation, no unseeded fuzzing.
+human from the command line. No speculation, no unseeded fuzzing. Reproduce an
+intermittent attempt twice before recording it; verify an existing fix by
+running the probe before writing a new one. For money, credits or concurrency
+paths, consider a statechart or formal check for the invariant in `sdlc-plan`.
 
 Check `.gates.adversarial` in `.agents/sdlc.json`: when it is `false`, write
 `status: skip` with that reason and stop.
@@ -22,12 +25,12 @@ Families to consider, and only those the change exposes:
 - **Tenancy / authz** — mandatory for any tenant-scoped route.
 - **Input / validation** — empty, oversized, unicode, wrong content-type,
   boundary numbers, injection strings, PII in errors.
-- **State / concurrency / idempotency** — double submit, parallel bookings for
-  the same slot, hold-expiry race, duplicate webhook delivery, replay.
+- **State / concurrency / idempotency** — double submit, parallel writes to the
+  same resource, expiry race, duplicate webhook delivery, replay.
 - **Money / credits** — negative or zero amounts, double debit, refund above
   charge, plan-limit bypass.
 - **Time / locale** — DST boundaries, timezone mismatch, past/future limits,
-  PESEL/NIP checksums.
+  national-id/checksum validation.
 - **Files / URLs** — oversized or wrong type, signed-URL expiry and reuse, path
   traversal.
 - **Rate limits / enumeration** — only where the spec names a limit.
@@ -94,3 +97,9 @@ Record the gate from the script:
 bash .agents/pipeline/scripts/gate.sh <issue> adversarial pass \
   --artifact .agent/<issue>/reports/adversarial.md
 ```
+
+## Gate
+
+`pass` only when every applicable family and every changed route meets the
+floor, every recorded attempt has a verdict, and every break has a regression
+test in the permanent suite.

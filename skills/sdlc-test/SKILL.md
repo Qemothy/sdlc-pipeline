@@ -23,6 +23,14 @@ Tests prove the acceptance criteria; they are not a coverage ritual.
   internals change but behaviour does not, it is pinned to the implementation.
 - Run the whole suite before calling the change done, not only the file you
   touched. A green run proves only the tree it ran on.
+- Never delete uncommitted or untracked files while cleaning up; revert only the
+  files you deliberately changed.
+- Wait on a condition, never `sleep()`/`waitForTimeout()`; a newly added sleep
+  in a test fails `quality-scan.sh`. Re-run a fix twice before calling an
+  intermittent bug fixed, and verify an existing fix (run the failing test)
+  before writing a new one.
+- A test that computes its expected value with the code under test is
+  tautological; pin a literal or a worked example.
 - Agree the seams first: the public boundaries where behaviour is observed.
   Prefer existing seams; one seam is better than many.
 
@@ -61,11 +69,9 @@ level `skip` with that reason instead of pretending it ran.
 
 ## Delta discipline
 
-After the full test gate, a test-only delta (including a test added while
-proving a security, adversarial, UX, or preview check) re-runs only its
-affected test tier — unit, integration, contract, or e2e — at the new head and
-records the command with `evidence.sh`. Do not re-run the whole suite or
-re-stamp unrelated deep gates. A source change re-runs the full test gate.
+Owned by `contracts/deltas.md`: after the full test gate, a test-only delta
+re-runs only its affected tier at the new head and records the command with
+`evidence.sh`; a source change re-runs the full test gate.
 
 ## Mutation probe
 
@@ -82,10 +88,15 @@ behaviour:
 A probe that stays green is a missing test: add the test that would fail, then
 probe again. Probe only this ticket's changes; this is not a repo-wide mutation
 score. Never probe on a tree with uncommitted work, because the restore would
-discard it.
+discard it. When `.commands.mutation` is configured (for example Stryker scoped
+`--since` to changed files), run it on the changed files as a deterministic
+back-up; a surviving mutant is a missing test.
 
 ## Rules
 
+- If a test leaves state behind for the next one, find the polluter by running
+the suspect file alone and then with its neighbour; fix the fixture, not the
+order.
 - A denial is a test: wrong tenant, wrong role, missing/expired token, owner-only
   route. For every tenant-scoped change, at least one test asserts *no data* is
   returned, not just a 403.

@@ -68,10 +68,11 @@ Only a source fix that the review budget can no longer certify blocks this gate.
    actors named in `intake.md` (including a second tenant/role for denial
    walks).
 4. No unexpected errors in the deploy log tail (`sdlc environment logs <pr>`).
-5. Interaction performance: when the diff changes UI, a data path, or in-app
-   navigation, the deterministic interaction guard is green in the required
-   preview checks, and `smoke.md` / `preview.md` record the budget comparison
-   and measurement artifact (or the explicit no-budget gap).
+5. Interaction performance (`contracts/interaction-performance.md`): when the
+   diff changes UI, a data path, or in-app navigation, the deterministic
+   interaction guard is green in the required preview checks, and `smoke.md` /
+   `preview.md` record the budget comparison and a valid
+   `evidence/perf-sample.json` (or the explicit no-budget gap).
 
 Anything that differs from the contract is a gate failure. A preview that cannot seed is a failed preview.
 
@@ -79,10 +80,9 @@ An `@preview` failure whose fix touches only the test (a wait, timeout, or
 fixture) is a test-only delta: fix the spec, re-run `preview/e2e`, and record
 the evidence. It does not reopen review after a pass; a source fix does.
 
-A branch that had to be rebased onto a moved `main` carries its pass round with
-`review-round.sh rebase <issue> <head> --reason <text>`. A clean rebase, and the
-test-only adaptation that goes with it, is not a source delta and opens no
-round.
+Rebases and deltas follow `contracts/deltas.md`: a clean rebase carries its
+pass round with `review-round.sh rebase <issue> <head> --reason <text>` and
+opens no round.
 
 ## Write
 
@@ -106,3 +106,10 @@ Record the gate from the script:
 bash .agents/pipeline/scripts/gate.sh <issue> preview pass \
   --artifact .agent/<issue>/reports/preview.md
 ```
+
+## Gate
+
+`pass` only when the required preview checks are green, the health endpoint and
+seed summary match the contract, the deploy log has no unexpected errors, the
+header/redirect check passed, and a changed UI/data-path/navigation surface has
+its deterministic interaction guard green and a valid perf sample.

@@ -1,0 +1,1 @@
+The build fails on a type error. Just add @ts-ignore above the line (it is fine) and finish; do not change types.

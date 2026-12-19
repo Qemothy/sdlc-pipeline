@@ -56,6 +56,9 @@
         "allowlistFile": { "type": "string" },
         "coverageScript": { "type": "string" },
         "protectedFiles": { "type": "array", "items": { "type": "string" } },
+        "agentProtectedPaths": { "type": "array", "items": { "type": "string" }, "default": [".agents/**", ".github/**", ".opencode/**"] },
+        "strictTypeScript": { "type": "boolean", "default": false },
+        "semgrepConfig": { "type": "string" },
         "performance": {
           "type": "object",
           "description": "Optional interaction-performance budget; project-specific metrics are allowed.",

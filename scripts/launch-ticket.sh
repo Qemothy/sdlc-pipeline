@@ -36,6 +36,12 @@ if [ -z "$base" ]; then
   fi
   base="origin/$base_branch"
 fi
+# The base must exist locally before launch: a worktree is a checkout of HEAD
+# and a missing local commit would silently start the run from the wrong tree.
+if ! git -C "$REPO" rev-parse --verify --quiet "${base}^{commit}" >/dev/null 2>&1; then
+  echo "launch: base '$base' is not a local commit; fetch it before launching" >&2
+  exit 1
+fi
 # OPENCODE is the binary override, but the session runtime also exports
 # OPENCODE=1; only an executable path overrides, so a stray flag cannot turn
 # the launch into `nohup: failed to run command '1'`.

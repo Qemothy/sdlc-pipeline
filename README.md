@@ -17,8 +17,23 @@ pipeline repo (pinned as .agents/pipeline submodule in a consumer)
 ├── agents/              role agent templates (model placeholders)
 ├── scripts/             deterministic gate, evidence, handoff, review scripts
 ├── templates/           default docs/agents/*, PR template, adapter skeletons
-└── conformance/         fixture adapters + dispatcher conformance harness
+├── contracts/           adapter/manifest contracts, delta and perf contracts, schemas
+├── docs/                rule-enforcer table, skill authoring, checklists
+├── evals/               behaviour eval cases + fixtures for stage skills
+├── tests/               fixture tests for the enforcement scripts
+├── conformance/         fixture adapters + dispatcher conformance harness
+└── .github/workflows/   pipeline self-check (shellcheck, linters, tests)
 ```
+
+The pipeline tests itself: `bin/check.sh` runs shellcheck, the skill linter,
+doc drift, the rule→enforcer table, eval static validation, the script fixture
+tests, and adapter conformance — the same set CI runs.
+
+Self-improvement: after a run, `scripts/reflect.sh <issue>` gathers facts into
+`lessons.md`; a mistake seen twice becomes a check (architecture → types →
+lint → test → docs last); `scripts/gotchas.sh` records the rest;
+`scripts/housekeeping.sh` is a read-only weekly report; `scripts/eval-run.sh`
+measures skill changes against a pinned model. See `docs/skill-authoring.md`.
 
 Consumer repository:
 
@@ -71,6 +86,7 @@ Run the fixture conformance harness from this repository:
 
 ```sh
 bash conformance/run.sh
+bash bin/check.sh
 ```
 
 It creates a temporary consumer with fixture adapters, renders agents, validates

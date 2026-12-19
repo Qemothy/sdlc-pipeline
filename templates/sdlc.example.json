@@ -42,7 +42,9 @@
   "quality": {
     "allowlistFile": "scripts/audit-allowlist.json",
     "coverageScript": "scripts/coverage-changed.ts",
-    "protectedFiles": ["AGENTS.md", ".github/rulesets/main.json"]
+    "protectedFiles": ["AGENTS.md", ".github/rulesets/main.json"],
+    "agentProtectedPaths": [".agents/**", ".github/**", ".opencode/**"],
+    "strictTypeScript": false
   },
   "models": {
     "orchestrator": "provider/model-a",

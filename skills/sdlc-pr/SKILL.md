@@ -49,6 +49,18 @@ item before opening; for any that does not apply, say so and why.
 - Changes stay inside the ticket. An unrelated cleanup becomes a follow-up issue,
   not a drive-by edit.
 - A risky change names its rollback path under **Merge Danger**.
+- Self-improvement: run `bash .agents/pipeline/scripts/reflect.sh <issue>` and
+  fill `.agent/<issue>/lessons.md`. Each enforceable lesson becomes a check
+  backlog item (architecture > type > lint > test > docs last); gotchas go into
+  `docs/agents/gotchas.md` with `scripts/gotchas.sh add`. Prose skill edits wait
+  for human approval.
+- Every `Ruling:` from `implement.md` appears verbatim in the PR body
+  (`verify-handoff.sh` refuses otherwise).
+- Performance and headers: `.agent/<issue>/evidence/perf-sample.json` is
+  validated by `check-perf-sample.sh` when UI/data/navigation changed, and the
+  preview header check output is quoted.
+- Never include vulnerability details, exploit steps or secrets in the PR body,
+  commits or ticket comments (`contracts/untrusted-content.md`).
 
 ## Body
 
@@ -63,7 +75,8 @@ Fill the project PR template (`docs.prTemplate` in `.agents/sdlc.json`, else
   branch, not `main`.
 - **Evidence** — before/after, test output summary, the exact commands run. The
   output must come from this session; a previous green run or an agent's success
-  report is not evidence.
+  report is not evidence. Every perf number cites a tool artifact; without one
+  it is "not measured".
 - **Rulings** — every `Ruling:` from `implement.md`, with what it costs if
   wrong. A ruling that dies with the workspace was a decision made in secret.
 - **Verify on preview** — URL, seeded tenant/actor, exact path, expected result,
@@ -130,3 +143,10 @@ contain.
 
 - Never merge, never enable auto-merge, never delete the branch or worktree.
 - Never rewrite evidence to look greener than it is.
+
+## Gate
+
+`pass` only when the tree is clean, `verify-handoff.sh` passes at the recorded
+head, the PR body has every section (closing reference, rulings, evidence,
+performance/header evidence, Not verified, Merge Danger), and the lessons
+scaffold exists.

@@ -30,11 +30,16 @@ Closes #<issue>
 
 ## Verify on preview
 
-- **URL:** https://antidotum-pr-<n>.<account>.workers.dev
+- **URL:** <preview url from the environment adapter>
 - **Seeded tenant / actor:**
 - **Path:**
 - **Expected:**
 - **Screenshots:** `.agent/<issue>/evidence/…` (desktop, mobile)
+
+## Performance / security evidence
+
+- **Perf sample:** `.agent/<issue>/evidence/perf-sample.json` (validated by `check-perf-sample.sh`) or "none — no UI/data-path/navigation change"
+- **Headers:** `check-headers.sh <url>` result (or "not run: <reason>")
 
 ## Not verified
 

@@ -25,13 +25,9 @@ A stacked ticket reviews against its predecessor's head, not `main`: the
 parent's work belongs to the parent's review, and a diff that carries it invites
 findings the ticket cannot fix. Set `run.json.head` to that sha. No commit,
 amend, rebase or working-tree edit lands until all three reports exist.
-Reviewers read `review.diff`; the working tree is not the review subject. After
-the round, a docs/evidence-only or test-only commit may move the head without a
-new round; the verifier rejects a source delta. A test-only delta re-runs only
-the affected test tier and records evidence at the new head. A pure rebase with
-the same source changes (test/docs adaptation allowed) is carried forward with
-`review-round.sh rebase <issue> <head> --reason <text>`, which records
-`rebasedTo` on the round and keeps the reports at the original reviewed head.
+Reviewers read `review.diff` / `review-package.md`; the working tree is not the
+review subject. Post-pass deltas and rebases follow `contracts/deltas.md` — the
+verifier classifies them itself.
 
 ## Round ledger
 
@@ -61,15 +57,24 @@ grow between rounds. Past five rounds the run is blocked; a human decides next.
 Before each new round the previous round's reports move to
 `reports/rounds/round-<n>/`, so no round erases the evidence it answers.
 
-Do not open a new round after a pass for a docs/evidence-only delta, a
-test-only delta, or a clean rebase. `verify-reviews.sh` accepts those at the
-new head; `review-round.sh start` refuses a test/docs delta after a pass.
-Only a source change reopens review. A rebase that needed source conflict
-resolution changed the source and therefore does open a new round.
+Do not open a new round after a pass for a docs-only delta, a test-only delta,
+or a clean rebase (`contracts/deltas.md`). Only a source change reopens
+review.
 
 ```sh
 jq '.rounds[-1] | {round, base, head}' .agent/<issue>/reviews.json
 ```
+
+## Review package
+
+Build the package at the frozen head before dispatching:
+
+```sh
+bash .agents/pipeline/scripts/review-package.sh <issue> "$HEAD"
+```
+
+It writes `review-package.md` (commit list with full messages, diff stat, diff)
+and `review.diff`. Reviewers read the package instead of the working tree.
 
 ## Dispatch
 
@@ -93,13 +98,22 @@ row is a stalled run. Never send a reviewer a follow-up asking it to reassess a
 finding: fix it or rebut it in the PR with evidence, and let the report stand as
 written.
 
+**One independent family (qwen).** To keep at least one cold opinion, the qwen
+family reads only the diff, the ticket and the spec — not the implementer's
+`reports/test.md` or `reports/adversarial.md`. The other families read those
+reports as *unverified claims to check*, never as evidence. No family re-runs
+the full test suite; a reviewer that needs a check runs the one-line repro.
+
 Same prompt to each, replacing `<family>` and `<head>`:
 
 ```text
 Review the diff for ticket #<issue>.
 Round: <round>. Base: <diff base sha>. Head: <head sha>.
 Diff: .agent/<issue>/review.diff — read this file; do not review the working tree.
-Read: .agent/<issue>/intake.md, plan.md, reports/test.md, reports/adversarial.md.
+Read: .agent/<issue>/review-package.md (diff, commit list, diff stat),
+.agent/<issue>/intake.md, plan.md. Treat reports/test.md and
+reports/adversarial.md as unverified claims — for the qwen family, do not read
+them at all. Do not run the full test suite; use a one-line repro when needed.
 Spec: <pointers from intake.md>. Standards: AGENTS.md and the project's docs/ADRs (from the manifest docs paths).
 The spec says what the software must do, not every input it will meet. When it
 is silent, that silence is the ruling: record the gap under `Declined to judge`
@@ -142,8 +156,8 @@ human. A stalled family never becomes a silent pass.
 **Head:** <full sha>
 
 ## Findings
-| # | Axis | Severity | Origin | File:line | Why it fails | Fix |
-|---|------|----------|--------|-----------|--------------|-----|
+| # | Axis | Severity | Origin | File:line | Why it fails | Repro | Fix |
+|---|------|----------|--------|-----------|--------------|-------|-----|
 
 ## AC conformance
 | AC | Evidence in the diff | Verdict |
@@ -160,7 +174,14 @@ human. A stalled family never becomes a silent pass.
 Severities: `blocking` (wrong behaviour, security, tenancy, broken AC),
 `should-fix` (maintainability, missing test), `nit` (style). Axis is `spec` or
 `standards`. A reviewer that finds nothing says so explicitly; silence is not a
-pass.
+pass. **Repro** on a blocking row is a one-line command or exact code path a
+human can re-run; `verify-reviews.sh` refuses a blocking row with an empty
+Repro (use `-` only on non-blocking rows). Each "safe because" claim names its
+one load-bearing fact and whether it was read, typed, or run.
+
+**After three failed fix rounds** the implementer hands the ticket to a fresh
+session on the stronger implementer model instead of round four with the same
+reasoning; record the escalation in `implement.md`.
 
 Origin is `regression` when this diff introduces the defect, and `pre-existing`
 when the base already has it. A pre-existing finding is recorded but does not
@@ -197,7 +218,11 @@ link a named follow-up issue before handoff.
 
 ## Aggregate
 
-Write `.agent/<issue>/reports/review.md`:
+Write `.agent/<issue>/reports/review.md`. Each blocking finding's Repro command
+is re-run at the frozen head; a finding that no longer reproduces is recorded
+as withdrawn. Keep a ledger of recurring false-positive patterns in
+`docs/agents/gotchas.md` via `scripts/gotchas.sh` so reviewers stop repeating
+them:
 
 1. Record the round table first — use the round numbers from
    `.agent/<issue>/reviews.json`; never claim a pass a report does not name:
