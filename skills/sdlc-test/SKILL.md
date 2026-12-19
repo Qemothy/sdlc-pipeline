@@ -98,6 +98,12 @@ discard it.
   declared schema, with the app's error hook turning a failure into the §6.2
   envelope, or by a hand check that returns that envelope. Never both. The test
   pins whichever body the client sees.
+- Interaction guards: when an AC or the ticket's `## Interaction performance`
+  block depends on immediate pending feedback, in-place updates, or committing
+  a route/shell without waiting for data, add a deterministic test (delayed-API
+  DOM or browser) proving the structural behaviour and wire it into CI or a
+  required preview check — not only a local run. Wall-clock targets belong to
+  preview evidence; structural waits belong in deterministic tests.
 
 ## Traceability
 

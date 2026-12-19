@@ -55,7 +55,20 @@
       "properties": {
         "allowlistFile": { "type": "string" },
         "coverageScript": { "type": "string" },
-        "protectedFiles": { "type": "array", "items": { "type": "string" } }
+        "protectedFiles": { "type": "array", "items": { "type": "string" } },
+        "performance": {
+          "type": "object",
+          "description": "Optional interaction-performance budget; project-specific metrics are allowed.",
+          "properties": {
+            "doc": { "type": "string", "minLength": 1 },
+            "clickToShellMs": { "type": "number", "minimum": 0 },
+            "lcpMs": { "type": "number", "minimum": 0 },
+            "inpMs": { "type": "number", "minimum": 0 },
+            "clientGzipGrowthBytes": { "type": "number", "minimum": 0 },
+            "dataRoundTrips": { "type": "number", "minimum": 0 }
+          },
+          "additionalProperties": true
+        }
       }
     },
     "models": {

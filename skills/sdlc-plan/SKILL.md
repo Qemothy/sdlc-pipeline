@@ -20,6 +20,11 @@ AC without leaving the tree red between slices.
   for one logical change. If the ticket estimate exceeds ~400 changed lines,
   split the ticket and say so. A slice that would take a file past about 1000
   lines plans an extraction slice first.
+- **Replace, don't stack.** When a slice replaces a path, delete or merge the
+  old path in the same slice. Keep an additive alias only when a documented
+  external consumer still calls it, and name that consumer in the module
+  comment. Do not leave parallel middleware, response parsers, clients, or
+  copy-pasted test transport for a later cleanup.
 - **No new dependencies** unless the ticket or a spec section requires one.
   Name the dependency and why, or drop it.
 - **Source over memory.** For any platform or library API the project uses,
@@ -37,7 +42,8 @@ Before slice 1, scan the plan against itself and write the result under
 - One row for every slice: whether its tests, files and behaviour agree with
   each other and with the ACs.
 - Anything the plan mandates that the review rubric treats as a defect (a test
-  that asserts nothing, duplicated logic, a suppression).
+  that asserts nothing, duplicated logic, dead/replaced paths left in place, a
+  suppression).
 
 The scan is a table, not a verdict. Rule on every conflict against the spec
 before implementation; a clean scan says so explicitly.
@@ -48,9 +54,10 @@ From the diff the ticket implies, list what the later deep stages must cover:
 
 - routes/endpoints added or changed (authz matrix, contract tests),
 - tables/rows written (tenancy, RLS, migrations),
-- user-visible surfaces (a11y, screenshots),
+- user-visible surfaces (a11y, screenshots, interaction performance: pending
+  feedback, in-place updates, shell-first/navigation timing),
 - money/credits/time/locale/files/webhooks touched (adversarial families),
-- queries added (N+1, indexes).
+- queries added (N+1, indexes, round-trip/statement bounds).
 
 Also list the inputs and conditions the spec is **silent** on that a reasonable
 user would still expect to work — one line each, pinned to the slice whose test
@@ -82,12 +89,15 @@ Write `.agent/<issue>/plan.md`:
 ## Review focus
 - <input or condition the spec is silent on>: <expected behaviour> · owner: Slice <n>
 
+## Interaction performance
+- <journey → budget → deterministic guard / preview evidence artifact> · or `None — no UI, data-path, or navigation change`
+
 ## Pre-flight
 | Slices | Shared file/interface | Produces | Consumes | Finding | Ruling |
 |--------|----------------------|----------|----------|---------|--------|
 
 ## Conditional checks
-- UI: yes/no · Queries/bundle: yes/no · Uploads/webhooks: yes/no
+- UI: yes/no · Queries/bundle/interaction performance: yes/no · Uploads/webhooks: yes/no
 
 ## Open questions
 None.

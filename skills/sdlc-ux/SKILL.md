@@ -29,14 +29,23 @@ pass is forbidden.
   horizontal scrolling.
 - Motion: new or changed animation respects `prefers-reduced-motion`.
 
-## Performance — only when queries or bundles change
+## Interaction performance — only when UI, queries, bundles, or navigation change
 
-- Bundle delta for the touched entry point (budget from `AGENTS.md` or the
-  profile's quality config; if no budget exists, report the delta and mark
-  `blocked`).
-- Query count for the changed flows: no N+1 introduced; the new query uses an
-  index or the plan says why not.
-- Core Web Vitals on the preview are measured in `sdlc-smoke`, not here.
+Read the project budget from `.agents/sdlc.json` `quality.performance` (and the
+doc it names, or `AGENTS.md` / the specs). If a changed surface has no declared
+budget, report the delta and mark `blocked` so a human sets one.
+
+- Bundle delta for each touched entry point against the declared byte budget.
+- Query/request count for changed flows: no N+1 or added sequential round trip;
+  respect any round-trip bound in the ticket; the new query uses an index or the
+  plan says why not.
+- Deterministic interaction guard: for pending feedback, in-place updates, or
+  shell-first navigation, assert the structural behaviour (no document reload,
+  no awaited loader data request, pending state visible before the response).
+  The guard must run in CI or a required preview check, not only locally.
+- Preview timings (click-to-shell/data, TTFB, LCP/INP where applicable) are
+  collected by `sdlc-smoke` / `sdlc-preview`, not here; record the guard result
+  and budget comparison.
 
 ## Write
 
@@ -49,9 +58,10 @@ pass is forbidden.
 | Route | Viewport | axe | Keyboard | Contrast |
 |-------|----------|-----|----------|----------|
 
-## Performance
-- Bundle delta: … kB
+## Interaction performance
+- Budget: <declared budget> · bundle/request delta: …
 - Query count: before → after
+- Interaction guard: <test name> · result
 ```
 
 A test-only addition made here (for example an a11y spec) is a test-only delta:
@@ -69,5 +79,6 @@ bash .agents/pipeline/scripts/gate.sh <issue> ux skip \
 ## Gate
 
 `pass` = no new serious a11y violations and no regression against the stated
-budgets. `skip` is valid only with a written reason that the diff has no UI or
-query surface.
+interaction-performance budgets, with the deterministic guard green. `skip` is
+valid only with a written reason that the diff has no UI, query, bundle, or
+navigation surface.

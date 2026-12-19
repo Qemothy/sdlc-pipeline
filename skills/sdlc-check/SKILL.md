@@ -34,9 +34,11 @@ Run, in this order, failing fast:
 3. `.commands.formatCheck`
 4. `.commands.build` (production build)
 5. `.commands.dependencyAudit`
-6. `.commands.coverageChanged` (when `.gates.coverage` is true; when false,
+6. `.commands.deadCode` (when defined; when absent, record the step `skip` with
+   that reason) — fails on unreferenced production modules
+7. `.commands.coverageChanged` (when `.gates.coverage` is true; when false,
    record the coverage step `skip` with that reason)
-7. forbidden-pattern scan:
+8. forbidden-pattern scan:
 
 ```sh
 bash .agents/pipeline/scripts/quality-scan.sh   # defaults to origin/<baseBranch>
@@ -90,6 +92,9 @@ If the diff touches the dependency manifest or lockfile:
 - The full build must produce the same artifact shape CI builds.
 - Dependency audit: no new high/critical advisory. Apply the same Foundation
   rule when the profile has no audit command.
+- Dead code: no unreferenced production module when `.commands.deadCode` is
+  configured; replaced paths are deleted or merged unless a documented external
+  consumer keeps them.
 
 ## Write
 
@@ -101,6 +106,7 @@ If the diff touches the dependency manifest or lockfile:
 | Step | Command | Result |
 |------|---------|--------|
 | typecheck | `<.commands.typecheck>` | pass |
+| dead code | `<.commands.deadCode>` | pass (or skip: no command) |
 | coverage | `<.commands.coverageChanged>` | 91 % changed lines |
 
 ## Failures

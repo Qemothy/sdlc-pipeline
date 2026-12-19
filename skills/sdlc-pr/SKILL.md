@@ -38,7 +38,12 @@ item before opening; for any that does not apply, say so and why.
 
 - No debug output left: grep the source tree for `[DEBUG-` and confirm nothing
   remains.
-- No dead code, commented-out blocks, or exports the diff orphaned.
+- No dead code, commented-out blocks, or exports the diff orphaned. A replaced
+  path is deleted or merged unless a documented external consumer keeps it.
+- When UI, a data path, or in-app navigation changed: the deterministic
+  interaction guard is green in CI or a required preview check, and the PR
+  carries the project budget comparison / measurement artifact (or names the
+  missing-budget gap).
 - Docs describe the current state. Any changed public contract or decision has
   its doc or ADR updated, and the PR names it.
 - Changes stay inside the ticket. An unrelated cleanup becomes a follow-up issue,

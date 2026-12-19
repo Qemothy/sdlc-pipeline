@@ -37,6 +37,27 @@ for each `AC1`…`ACn`:
    the report's Screenshot column; the handoff refuses a named file that does
    not exist. The orchestrator reads these files, so the name is the contract.
 
+## Interaction performance
+
+Read the ticket's `## Interaction performance` block and the project budget
+(`.agents/sdlc.json` `quality.performance` and the doc it names). When the
+ticket changes a UI surface, data path, or in-app navigation:
+
+- Confirm the deterministic interaction guard (delayed-API/DOM/browser test) is
+  green and runs in CI or a required preview check. A guard that only runs
+  locally does not count.
+- If `.commands.performanceSample` is defined or the project documents a
+  preview sampler, run it against the preview and compare with the ticket base
+  or approved baseline using the project noise rule. Save the artifact under
+  `.agent/<issue>/evidence/` and include the table in `smoke.md` / `preview.md`.
+- Walk the affected journey: pending feedback appears immediately, route/shell
+  commits without a full-document reload or awaited loader data request, and
+  writes stay non-optimistic unless the spec says otherwise.
+- Wall-clock timings are evidence, not a flaky gate, unless the project defines
+  a deterministic budget check. Fail on structural regressions (extra document
+  load, awaited loader data, missing pending feedback, added round trips, N+1)
+  and on declared budget breaches.
+
 ## Denial
 
 Repeat the key step as the wrong tenant or wrong role. Assert:
@@ -84,6 +105,10 @@ scripts, using the preview URL as `BASE`. Preview config can differ from local
 | Attempt | Expected | Observed | Evidence |
 |---------|----------|----------|----------|
 
+## Interaction performance
+- Guard: <test name> · result (runs in: CI / preview check)
+- Budget comparison: <artifact path> · baseline → current · verdict
+
 ## Console / network
 - errors: <n> · failed requests: <n> · allowlisted: <list>
 ```
@@ -97,5 +122,6 @@ bash .agents/pipeline/scripts/gate.sh <issue> smoke pass \
 
 ## Gate
 
-`pass` only when every AC was walked on the preview, every denial held, and the
-console/network log is clean.
+`pass` only when every AC was walked on the preview, every denial held, the
+console/network log is clean, and any changed UI/data-path/navigation surface
+has green deterministic interaction guards and recorded budget evidence.

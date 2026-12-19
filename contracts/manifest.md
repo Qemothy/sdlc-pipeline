@@ -81,7 +81,8 @@ and domain knowledge stay in `AGENTS.md`, specs, `CONTEXT.md`, and ADRs.
 - `commands` — named shell commands. Required: `typecheck`, `lint`, `unit`,
   `build`. Optional by gate: `install`, `lintChanged`, `formatCheck`,
   `integration`, `e2e`, `e2eList`, `coverageChanged`, `dependencyAudit`,
-  `prePush`. Skills never hardcode a language toolchain; they read these.
+  `deadCode`, `performanceSample`, `prePush`. Skills never hardcode a language
+  toolchain; they read these.
 - `gates` — mandatory stages are always enforced (intake, plan, implement,
   check, test core, review, security, preview environment, PR/handoff).
   `ux`, `smoke`, `e2e`, `adversarial`, `coverage` toggle optional stages;
@@ -96,7 +97,10 @@ and domain knowledge stay in `AGENTS.md`, specs, `CONTEXT.md`, and ADRs.
   `{{pr}}` substituted by the PR number. The concrete URL lookup lives in the
   environment adapter.
 - `quality` — optional paths for the floor scan. When omitted, the floor scan
-  uses the pipeline defaults and skips absent files.
+  uses the pipeline defaults and skips absent files. `quality.performance`
+  optionally holds the interaction-performance budget (a `doc` path plus numeric
+  metrics such as `clickToShellMs`, `lcpMs`, `inpMs`, `clientGzipGrowthBytes`,
+  `dataRoundTrips`; project-specific keys are allowed).
 - `models` — per-role OpenCode model IDs. Agents are owned by the pipeline;
   `sdlc render-agents` writes `.opencode/agents/*.md` from pipeline templates
   and these values. Reviewer models must differ from the implementer model.

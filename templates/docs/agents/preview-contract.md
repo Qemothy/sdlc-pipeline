@@ -38,6 +38,24 @@ or personal data.
   providers triggered by review readiness this may toggle draft/ready.
 - `rerun <run-id> --failed` retries an infrastructure failure once per cause.
 
+## Interaction performance evidence
+
+When a change touches a UI surface, a query/data path, or in-app navigation, the
+preview stage verifies:
+
+- the project's deterministic browser guard (when defined) runs in CI or a
+  required preview check, not only locally, and is green;
+- the project's preview timing command (for example `.commands.performanceSample`)
+  or documented sampler records a baseline comparison and budget result under
+  `.agent/<issue>/evidence/`;
+- structural regressions (document reload, awaited loader data, missing pending
+  feedback, added sequential round trips or N+1) fail deterministically;
+- wall-clock timings are evidence against the project's noise rule, not a flaky
+  pass/fail unless the project declares a deterministic budget check.
+
+Projects declare the budget in `.agents/sdlc.json` `quality.performance` and/or
+the doc named there.
+
 ## Rules
 
 - A preview that cannot seed is a failed preview.
