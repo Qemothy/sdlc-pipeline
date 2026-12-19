@@ -7,8 +7,11 @@ shellcheck_files=(bin/sdlc scripts/*.sh conformance/run.sh tests/run.sh packs/no
 if command -v shellcheck >/dev/null 2>&1; then
   shellcheck -S warning "${shellcheck_files[@]}"
   echo "shellcheck: ok"
+elif [ "${SDLC_SKIP_SHELLCHECK:-}" = "1" ]; then
+  echo "shellcheck: skipped (SDLC_SKIP_SHELLCHECK=1)" >&2
 else
-  echo "shellcheck: skipped (not installed)" >&2
+  echo "shellcheck: not installed; it is required to match CI (install shellcheck or set SDLC_SKIP_SHELLCHECK=1)" >&2
+  exit 1
 fi
 bash -n bin/sdlc scripts/*.sh conformance/run.sh tests/run.sh packs/node/deps.sh packs/go/deps.sh
 python3 - "$root" <<'PY'

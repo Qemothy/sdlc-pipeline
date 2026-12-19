@@ -74,6 +74,7 @@ sdlc_dispatch() {
 }
 
 # Bash pattern match supporting a leading **/ as zero or more directories.
+# shellcheck disable=SC2053 # the right-hand sides are glob patterns by design
 sdlc_glob_match() {
   local path="$1" pat="$2"
   [[ "$path" == $pat ]] && return 0

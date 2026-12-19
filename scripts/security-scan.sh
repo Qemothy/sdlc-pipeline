@@ -4,7 +4,6 @@
 # Usage: security-scan.sh [base-ref]
 set -euo pipefail
 root="$(git rev-parse --show-toplevel)"
-manifest="$root/.agents/sdlc.json"
 if ! command -v jq >/dev/null 2>&1; then
   echo "security-scan: jq is required" >&2
   exit 2
