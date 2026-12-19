@@ -16,7 +16,7 @@ if ! command -v lighthouse >/dev/null 2>&1 && ! command -v npx >/dev/null 2>&1; 
   echo "lighthouse-check: lighthouse/npx not available" >&2
   exit 2
 fi
-args=(--quiet --output=json --output-path="$out" --only-categories=performance,accessibility,best-practices,seo --chrome-flags="--headless=new --no-sandbox")
+args=(--quiet --output=json --output-path="$out" "--only-categories=performance,accessibility,best-practices,seo" --chrome-flags="--headless=new --no-sandbox")
 [ "$mode" = "--desktop" ] && args+=(--preset=desktop)
 if command -v lighthouse >/dev/null 2>&1; then
   lighthouse "$url" "${args[@]}"

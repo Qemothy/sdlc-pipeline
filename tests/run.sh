@@ -165,10 +165,13 @@ mkdir -p "$repo/.agents/adapters" "$repo/docs/agents" "$repo/.opencode"
 cp -a "$pipeline/conformance/fixtures/adapters/." "$repo/.agents/adapters/"
 (cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null)
 assert_eq "render-agents emits three reviewer files from one template" "$(ls "$repo/.opencode/agents"/reviewer-*.md 2>/dev/null | wc -l | tr -d ' ')" "3"
-(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor >/dev/null 2>&1); code=$?
+# The example manifest names `bun`; stub it so the test does not depend on the host PATH.
+stubbin="$repo/.stubbin"; mkdir -p "$stubbin"
+printf '#!/bin/sh\nexit 0\n' > "$stubbin/bun"; chmod +x "$stubbin/bun"
+(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor >/dev/null 2>&1); code=$?
 assert_eq "doctor accepts example manifest" "$code" 0
 (cd "$repo" && jq '.gatse = {}' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
-out="$(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
 assert_contains "doctor rejects unknown/typo manifest key" "$out" "unknown or misspelled manifest key"
 
 # ---------- check-headers ----------

@@ -8,9 +8,7 @@ disable-model-invocation: true
 
 Your job is to make this feature fail. Every attempt must be reproducible by a
 human from the command line. No speculation, no unseeded fuzzing. Reproduce an
-intermittent attempt twice before recording it; verify an existing fix by
-running the probe before writing a new one. For money, credits or concurrency
-paths, consider a statechart or formal check for the invariant in `sdlc-plan`.
+intermittent attempt twice before recording it.
 
 ## Scope
 
@@ -64,8 +62,7 @@ point.
 2. Hand the implementer the exact command and expected/observed output.
 3. The fix must add that case to the permanent test suite (`sdlc-test`), not
    just patch the probe.
-4. Re-run the family. A test-only follow-up follows `contracts/deltas.md`. Cap:
-   2 attempts per family, 3 families, then blocked.
+4. Re-run the family. Cap: 2 attempts per family, 3 families, then blocked.
 
 ## Floor
 
@@ -87,14 +84,12 @@ point.
 - <attempt>: <fix commit> · regression test `<name>`
 ```
 
-Record the gate from the script:
+## Gate
 
 ```sh
 bash .agents/pipeline/scripts/gate.sh <issue> adversarial pass \
   --artifact .agent/<issue>/reports/adversarial.md
 ```
-
-## Gate
 
 `pass` only when every applicable family and every changed route meets the
 floor, every recorded attempt has a verdict, and every break has a regression
