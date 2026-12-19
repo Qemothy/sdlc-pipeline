@@ -31,7 +31,7 @@ Write `.agent/<issue>/run.json` (the run index):
 
 ```json
 {
-  "issue": 12,
+  "issue": "12",
   "title": "...",
   "branch": null,
   "worktree": "<pwd>",

@@ -99,6 +99,21 @@ for family in glm haiku qwen; do
     fail=1
   fi
 
+  # A pass report certifies the head, so it cannot still carry a blocking
+  # finding: a fixed or withdrawn finding is removed, not left in the table.
+  blocking_rows="$(awk -F'|' '
+    /^\|/ {
+      sev = $4
+      gsub(/^[ \t]+|[ \t]+$/, "", sev)
+      if (sev == "blocking") count++
+    }
+    END { print count + 0 }
+  ' "$report")"
+  if grep -qE "\*\*Status:\*\* *pass" "$report" && [ "$blocking_rows" -gt 0 ]; then
+    echo "review-gate: $report_rel says pass but still lists $blocking_rows blocking finding(s)" >&2
+    fail=1
+  fi
+
   line="$(grep -m1 -E '^\*\*Head:\*\*' "$report" || true)"
   if [ -z "$line" ]; then
     echo "review-gate: $report_rel has no **Head:** line" >&2

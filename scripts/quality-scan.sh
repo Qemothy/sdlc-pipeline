@@ -17,7 +17,7 @@
 #   - test files deleted (renames count as delete + add, so a moved test is seen)
 #   - exceptions added to the dependency audit allowlist
 #   - any line about a coverage threshold changed
-#   - any line removed from protected files (AGENTS.md, required-checks ruleset)
+#   - any edit to a protected file (AGENTS.md, required-checks ruleset)
 #   - an agent changing its own rules (.agents/**, .github/**, .opencode/**)
 #   - visual snapshot baselines changed without a human
 #   - destructive migration statements (DROP/RENAME/SET NOT NULL/non-concurrent index)
@@ -179,18 +179,17 @@ if [ -n "$coverage_script" ] && [ "$coverage_script" != "null" ]; then
   flag_rule "coverage-threshold-changed" "$changed_threshold"
 fi
 
-# 7. Lines removed from protected files.
+# 7. Protected files are held for a human: any edit counts, not only removals.
+#    Appending a line to AGENTS.md can weaken the rules just as a deletion can.
 while IFS= read -r protected_file; do
   [ -n "$protected_file" ] || continue
-  removed="$(git diff --unified=0 "$base"...HEAD -- "$protected_file" | awk '
-    /^\+\+\+ b\// { file = substr($0, 7); next }
-    /^@@ / {
-      if (match($0, /-[0-9]+/)) line = substr($0, RSTART + 1, RLENGTH - 1) + 0
-      next
-    }
-    /^-/ && !/^---/ { printf "%s\t%s\t%s\n", file, line, substr($0, 2); line++; next }
-  ' || true)"
-  flag_rule "protected-file-edited" "$removed"
+  paths="$(git diff --name-only "$base"...HEAD -- "$protected_file" || true)"
+  if [ -n "$paths" ]; then
+    fail=1
+    printf '%s\n' "$paths" | while IFS= read -r p; do
+      printf 'quality-scan: protected-file-edited %s:1\n' "$p"
+    done
+  fi
 done < <(printf '%s' "$protected" | jq -r '.[]')
 
 # 8. Agent-editable paths: an agent must not change its own rules.

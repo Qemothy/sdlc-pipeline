@@ -65,7 +65,7 @@ family_re='^(glm|haiku|qwen)$'
 mkdir -p "$reports_dir"
 
 if [ ! -f "$file" ]; then
-  jq -n --argjson issue "$issue" '{issue: $issue, rounds: []}' > "$file"
+  jq -n --arg issue "$issue" '{issue: $issue, rounds: []}' > "$file"
 fi
 
 write() {

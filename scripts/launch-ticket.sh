@@ -120,11 +120,11 @@ fi
 if [ -z "$depends" ]; then
   deps_json='[]'
 else
-  deps_json="$(printf '%s' "$depends" | jq -R 'split(",") | map(select(length>0) | tonumber)')"
+  deps_json="$(printf '%s' "$depends" | jq -R 'split(",") | map(select(length>0))')"
 fi
 
 jq -n \
-  --argjson issue "$issue" \
+  --arg issue "$issue" \
   --arg runId "$runId" \
   --arg title "$title" \
   --arg worktree "${WDIR:-}" \
