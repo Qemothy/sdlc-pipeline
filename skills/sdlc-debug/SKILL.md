@@ -31,9 +31,7 @@ becomes the regression test.
 - Bisect: `git bisect` across commits, or comment out one variable at a time.
 - Compare working and broken states: env, versions, config, data, timezone.
 - Before debugging a preview-only 503 from the first request after deploy,
-  check the health endpoint and retry the URL directly: if the retry returns
-  200, it was the cold-start flake — re-run once through `sdlc ci rerun`, do
-  not patch.
+  follow the cold-start rule in `contracts/ci-retries.md`.
 - For preview-only failures, compare against local: preview data, isolation
   policies, seeded actors, and provider modes (`preview.md` has the matrix).
 
@@ -59,13 +57,10 @@ write a false-confidence test. Do not silence the check that caught it.
 
 ## 5. Bound it
 
-If three fixes fail, stop fixing and question the architecture. Each fix
-revealing a new problem in a different place is the signal. Hand back with:
-
-- the tight loop command,
-- what was ruled out and how,
-- the last known-good and first known-bad states,
-- the hypothesis that survived.
+If three fixes fail, stop fixing and escalate per `contracts/ci-retries.md`:
+record the tight loop command, what was ruled out and how, the last known-good
+and first known-bad states, and the hypothesis that survived in `implement.md`.
+Each fix revealing a new problem in a different place is the signal.
 
 Never leave a "temporarily" disabled check behind. Before declaring done, grep
 the `[DEBUG-` prefix, re-run the original repro, and delete throwaway

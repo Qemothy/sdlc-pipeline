@@ -13,12 +13,14 @@ diff touches; do not wander outside it.
 
 For every route added or changed, build the matrix and execute it:
 
-| Route | anonymous | desk | staff | owner | superuser | other tenant |
-|-------|-----------|------|-------|-------|-----------|--------------|
+| Route | anonymous | <role A> | <role B> | owner | other tenant |
+|-------|-----------|----------|----------|-------|--------------|
 
-Expected cells come from the project's spec and ADRs (roles are capability
-bundles, never ranked). A cell is verified by a request, not by
-reading code. Any 200 where a denial is expected is a **critical** finding.
+Replace the role columns with the project's roles from the spec and
+`docs/agents/domain.md`. Expected cells come from the project's spec and ADRs
+(roles are capability bundles, never ranked). A cell is verified by a request,
+not by reading code. Any 200 where a denial is expected is a **critical**
+finding.
 
 ## 2. Tenancy and RLS
 
@@ -78,10 +80,7 @@ fixation), rate limits where the spec names them.
 - <risk>: <why it is acceptable for this ticket>
 ```
 
-A test added or fixed while answering a finding is a test-only delta: re-run
-the affected test/probe at the new head and record it with `evidence.sh`. It
-does not invalidate the check/test/security/adversarial/ux stamps or open a
-new review round after a pass.
+A test added or fixed while answering a finding follows `contracts/deltas.md`.
 
 Record the gate from the script:
 

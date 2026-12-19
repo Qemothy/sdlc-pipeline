@@ -39,6 +39,8 @@ level `skip` with that reason instead of pretending it ran.
 
 ## Fast (per slice)
 
+The test side of the fast tier defined in `sdlc-check`:
+
 - Unit tests for the modules the slice touched. Use `.commands.unit` (and
   `.commands.integration` for the affected subset) from `.agents/sdlc.json` —
   never a guessed toolchain command.
@@ -69,9 +71,7 @@ level `skip` with that reason instead of pretending it ran.
 
 ## Delta discipline
 
-Owned by `contracts/deltas.md`: after the full test gate, a test-only delta
-re-runs only its affected tier at the new head and records the command with
-`evidence.sh`; a source change re-runs the full test gate.
+Post-gate deltas follow `contracts/deltas.md`.
 
 ## Mutation probe
 
@@ -106,15 +106,12 @@ order.
   inside the system under test is real.
 - Test names use `CONTEXT.md` vocabulary, so a failure reads like the domain.
 - Validation lives in one layer. A request body is checked either by its
-  declared schema, with the app's error hook turning a failure into the §6.2
-  envelope, or by a hand check that returns that envelope. Never both. The test
-  pins whichever body the client sees.
-- Interaction guards: when an AC or the ticket's `## Interaction performance`
-  block depends on immediate pending feedback, in-place updates, or committing
-  a route/shell without waiting for data, add a deterministic test (delayed-API
-  DOM or browser) proving the structural behaviour and wire it into CI or a
-  required preview check — not only a local run. Wall-clock targets belong to
-  preview evidence; structural waits belong in deterministic tests.
+  declared schema, with the app's error hook turning a failure into the
+  project's declared error envelope, or by a hand check that returns that
+  envelope. Never both. The test pins whichever body the client sees.
+- Interaction guards follow `contracts/interaction-performance.md`: the
+  deterministic structural guard runs in CI or a required preview check, not
+  only locally.
 
 ## Traceability
 

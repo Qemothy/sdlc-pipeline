@@ -224,7 +224,7 @@ not only the status.
    that does not exist is a broken claim: report it and demote the node to
    draft.
 3. Put the images in the report in AC order, mobile beside desktop for a
-   patient-facing surface.
+   user-facing surface.
 
 This is the orchestrator's job, not the implementer's: the human is watching
 this session.

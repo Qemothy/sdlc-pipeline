@@ -9,9 +9,6 @@ disable-model-invocation: true
 The last verification before the PR. It runs against the preview, in a real
 browser, because local green does not prove the deployed system works.
 
-Check `.gates.smoke` in `.agents/sdlc.json`: when it is `false`, record the
-stage `skip` with that reason instead of walking.
-
 Use the **playwright** MCP server. `chrome-devtools` is for debugging a failure
 you do not understand, never for the scripted walk.
 
@@ -35,7 +32,7 @@ for each `AC1`…`ACn`:
 2. Follow the exact click path. No shortcuts, no direct API calls.
 3. Assert the observable outcome, not the DOM structure.
 4. Screenshot the outcome: `evidence/<issue>-AC<n>-<surface>-desktop.png`, and
-   a `-mobile.png` version for any patient-facing surface. Name every file in
+   a `-mobile.png` version for any user-facing surface. Name every file in
    the report's Screenshot column; the handoff refuses a named file that does
    not exist. The orchestrator reads these files, so the name is the contract.
 
@@ -43,31 +40,12 @@ for each `AC1`…`ACn`:
 
 Read `contracts/interaction-performance.md`, the ticket's `## Interaction
 performance` block and the project budget (`.agents/sdlc.json`
-`quality.performance` and the doc it names). When the ticket changes a UI
-surface, data path, or in-app navigation:
-
-- Confirm the deterministic interaction guard (delayed-API/DOM/browser test) is
-  green and runs in CI or a required preview check. A guard that only runs
-  locally does not count.
-- Run `scripts/lighthouse-check.sh <url> .agent/<issue>/evidence/lighthouse-mobile.json`
-  (mobile, plus `--desktop` when the budget names desktop): LCP ≤ 2500 ms,
-  INP ≤ 200 ms, CLS ≤ 0.1 fail the gate; category scores are warnings only.
-- Run `scripts/check-headers.sh <url>`: HSTS, nosniff, Referrer-Policy,
-  Permissions-Policy, CSP frame-ancestors and http→https must all pass.
-- If `.commands.performanceSample` is defined or the project documents a
-  preview sampler, run it against the preview with at least 5 alternating A/B
-  runs, write `.agent/<issue>/evidence/perf-sample.json`, validate it with
-  `scripts/check-perf-sample.sh`, and include the summary in `smoke.md` /
-  `preview.md`.
-- Walk the affected journey: pending feedback appears immediately, route/shell
-  commits without a full-document reload or awaited loader data request, and
-  writes stay non-optimistic unless the spec says otherwise.
-- Visual baselines are not edited by the agent to make a diff pass; a changed
-  baseline is a human edit (`quality-scan.sh` flags it).
-- Wall-clock timings are evidence, not a flaky gate, unless the project defines
-  a deterministic budget check. Fail on structural regressions (extra document
-  load, awaited loader data, missing pending feedback, added round trips, N+1)
-  and on declared budget breaches.
+`quality.performance`). When the ticket changes a UI surface, data path, or
+in-app navigation, verify the deterministic guard and run the preview checks the
+contract names (`scripts/lighthouse-check.sh`, `scripts/check-headers.sh`, and
+`scripts/check-perf-sample.sh` when a performance sample applies). Visual
+baselines are not edited by the agent; a changed baseline is a human edit
+(`quality-scan.sh` flags it).
 
 ## Verification map
 
@@ -86,17 +64,14 @@ Repeat the key step as the wrong tenant or wrong role. Assert:
 
 This is the walking skeleton's core sentence: a second tenant sees nothing.
 
-After a source or test fix pushed to the PR, the preview does not redeploy on
-push: run `bash .agents/pipeline/scripts/retrigger-ci.sh <pr-number>`, wait for the
-preview checks, then re-walk the affected ACs.
+After a source or test fix pushed to the PR, follow `contracts/ci-retries.md`
+(fresh run at the new head), wait for the preview checks, then re-walk the
+affected ACs.
 
 ## Signals
 
-A 503 on the first page load of a freshly deployed preview that disappears on
-a direct retry (health green, seed passed) is a cold-start flake, not a product
-failure: verify the health endpoint and the URL directly, then re-run once with
-`.agents/pipeline/bin/sdlc ci rerun <run-id> --failed`. A repeatable 503 fails
-the gate.
+Cold-start 503s and infrastructure retries follow `contracts/ci-retries.md`; a
+repeatable 503 fails the gate.
 
 Fail the gate on:
 

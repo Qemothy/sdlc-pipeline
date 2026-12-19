@@ -4,7 +4,7 @@
 # @playwright/mcp defaults to the system `chrome` channel. This runner has no
 # /opt/google/chrome and cannot sudo-install it, so every smoke walk fell back to
 # a hand-written script on a different engine. Point the server at the pinned
-# cache instead; `bun run test:e2e:install` keeps it present.
+# cache instead; the project's e2e install keeps it present.
 #
 # Pinned version and --isolated: `@latest` changes behaviour between tickets,
 # and a persistent profile leaks cookies/session state between actors and

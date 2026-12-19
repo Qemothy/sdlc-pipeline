@@ -37,8 +37,9 @@ AC without leaving the tree red between slices.
   test) — whichever the project can run; a `TLA+`-style spec is a bonus, the
   runnable guard is the requirement.
 - **Domain language.** Use `domain-modeling` when a term is fuzzy or a decision
-  is hard to reverse (glossary term in `CONTEXT.md`, ADR sparingly); use
-  `grilling` when the ticket leaves a product decision open.
+  is hard to reverse (glossary term in `CONTEXT.md`, ADR sparingly). A product
+  decision the ticket leaves open is not a ruling: stop and mark the plan
+  blocked.
 
 ## Pre-flight scan
 

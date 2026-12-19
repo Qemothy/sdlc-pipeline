@@ -25,7 +25,7 @@ set -euo pipefail
 # 3. assert. exit 0 when the system HELD, exit 1 when it BROKE.
 #
 # Example:
-#   code=$(curl -s -o /tmp/body -w '%{http_code}' -H "Authorization: Bearer $OTHER_TENANT_TOKEN" "$BASE/api/v1/t/$OTHER_SLUG/patients")
+#   code=$(curl -s -o /tmp/body -w '%{http_code}' -H "Authorization: Bearer $OTHER_TENANT_TOKEN" "$BASE/api/v1/t/$OTHER_SLUG/items")
 #   cat /tmp/body
 #   [ "$code" = "403" ] || { echo "expected 403, got $code"; exit 1; }
 PROBE

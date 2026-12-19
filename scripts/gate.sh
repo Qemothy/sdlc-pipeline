@@ -6,6 +6,10 @@
 # Status: pending | pass | fail | blocked | skip
 set -euo pipefail
 
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib.sh
+source "$script_dir/lib.sh"
+
 issue="${1:?usage: gate.sh <issue> <stage> <status> [--artifact <path>]... [--reason <text>]}"
 stage="${2:?usage: gate.sh <issue> <stage> <status> [--artifact <path>]... [--reason <text>]}"
 status="${3:?usage: gate.sh <issue> <stage> <status> [--artifact <path>]... [--reason <text>]}"
@@ -58,6 +62,20 @@ if [ "$status" = "pass" ] && [ ${#artifacts[@]} -eq 0 ]; then
 fi
 
 root="$(git rev-parse --show-toplevel)"
+
+# A stage disabled by the manifest cannot be stamped pass: record skip with a
+# reason instead. This keeps each stage skill from restating the switch.
+if [ "$status" = "pass" ]; then
+  case "$stage" in
+  ux | smoke | adversarial)
+    if [ "$(sdlc_manifest_get ".gates.$stage" "")" = "false" ]; then
+      echo "gate: $stage is disabled by .gates.$stage=false; record a skip with a reason" >&2
+      exit 1
+    fi
+    ;;
+  esac
+fi
+
 dir="$root/.agent/$issue/reports"
 file="$dir/gates.json"
 mkdir -p "$dir"

@@ -1,6 +1,6 @@
 # Credentials and environment checklist
 
-The Foundation credentials audit fills this in for the consumer repository.
+The consumer repository fills this checklist in for its own accounts.
 Never commit secret values; record only where a secret lives and who owns it.
 This template is deliberately empty of account names, ids and tokens — those
 belong to the consumer's own override of this file.

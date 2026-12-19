@@ -118,13 +118,10 @@ leaves the PR draft; on success it records `status: ready` and calls
 `.agents/pipeline/bin/sdlc codehost pr ready <pr>`. `--check` verifies and
 records the status without touching the PR.
 
-On providers triggered by review readiness (GitHub `ready_for_review`), opening
-a draft PR and pushing commits trigger nothing; `codehost pr ready` is the
-event that starts CI and the preview. If CI or the preview
-fails, or a fix is pushed after the PR is ready: run the full local gate, push,
-then `bash .agents/pipeline/scripts/retrigger-ci.sh <pr>` (requests a fresh run),
-wait for the fresh checks, and re-run the affected stages before calling the
-run green. Never assume a push reruns CI or the preview.
+CI/preview triggering and retry classification follow `contracts/ci-retries.md`.
+Run the full local gate, push, request a fresh run with
+`retrigger-ci.sh`, wait for the fresh checks, and re-run the affected stages
+before calling the run green.
 
 A blocked gate is a hard stop. Never hand-edit `run.json.status`, never write a
 "human override" note, and never mark the PR ready yourself except through

@@ -7,10 +7,10 @@ a spec pointer; an epic never restates the spec.
 
 ```markdown
 ## Title
-<outcome sentence: "A clinic can ...">
+<outcome sentence: "A user can ...">
 
 ## Milestone
-<Foundation | Walking skeleton | MVP | Post-MVP>
+<milestone name>
 
 ## Outcome
 <one sentence a human can verify. This is the epic's exit condition.>
@@ -35,7 +35,7 @@ a spec pointer; an epic never restates the spec.
 
 ## Preview scenario
 - Tenants: <slug(s), including a second Tenant for the denial case>
-- Actors: <patient / desk / staff / owner>
+- Actors: <role A / role B / owner>
 - Path: <exact clicks or requests>
 - Expected: <what the human should see>
 
@@ -43,7 +43,7 @@ a spec pointer; an epic never restates the spec.
 - [ ] Outcome is one verifiable sentence
 - [ ] Scope has explicit non-goals
 - [ ] Child areas cover the scope with no orphan work
-- [ ] Every dependency is a GitHub issue edge
+- [ ] Every dependency is a tracker edge
 - [ ] Exit criteria are observable and include a denial
 - [ ] Preview scenario names the actors and path
 - [ ] Fits one milestone and one agent context per child
@@ -55,7 +55,7 @@ a spec pointer; an epic never restates the spec.
 
 ## Rules
 
-- The published GitHub issue is the canonical epic. `docs/EPICS.md` is a link
+- The published tracker issue is the canonical epic. `docs/EPICS.md` is a link
   index, not a copy; never keep a second epic body in the repo.
 - An epic owns **why and when**; the spec owns **how the system behaves**; the
   child ticket owns **what changes now**.

@@ -95,13 +95,17 @@ for stage in $stages; do
   [ -f "$root/skills/sdlc-$stage/SKILL.md" ] || err "stage '$stage' has no skills/sdlc-$stage/SKILL.md"
 done
 
-# Reviewer agent templates: edit denied, families allowed, no duplication.
+# Reviewer agent templates: edit and skill loading denied, families allowed,
+# no duplication.
 if [ -d "$root/agents" ]; then
   reviewers="$(grep -l 'reviewer' "$root"/agents/*.md 2>/dev/null || true)"
   for tpl in "$root"/agents/reviewer*.md "$root"/agents/reviewer*.md.tmpl; do
     [ -f "$tpl" ] || continue
     if ! grep -q 'action: edit' "$tpl" || ! awk '/action: edit/{f=1} f && /effect: deny/{ok=1} END{exit !ok}' "$tpl"; then
       err "agents/$(basename "$tpl"): reviewer template does not deny edit"
+    fi
+    if awk '/action: skill/{s=1} s && /effect: allow/{bad=1} s && /effect: deny/{s=0} END{exit !bad}' "$tpl"; then
+      err "agents/$(basename "$tpl"): reviewer template allows skill loading"
     fi
   done
   if [ -n "$reviewers" ]; then

@@ -57,9 +57,8 @@ any slice.
 1. **Red.** Write the failing test(s) the plan names. Run only those.
 2. **Green.** Smallest implementation that passes. No speculative abstraction,
    no drive-by refactors outside the slice.
-3. **Cheap gate.** Run the fast tier as defined in `sdlc-check` — typecheck,
-   lint on changed files, unit tests for touched modules (exact commands:
-   `.agents/sdlc.json` `commands`, mirrored in `AGENTS.md` §Commands). Run
+3. **Cheap gate.** Run the fast tier defined in `sdlc-check` (exact commands
+   from `.agents/sdlc.json` `commands`, mirrored in `AGENTS.md` §Commands). Run
    `.commands.deadCode` when defined. Red ⇒ fix before committing.
 4. **Commit.** One commit per slice, imperative subject, ticket reference
    (`#<issue>`), body only when the *why* is not obvious.
@@ -99,9 +98,9 @@ one.
 
 ## Frontend craft
 
-When a slice touches a user-visible surface, follow `sdlc-frontend` and the
-Frontend craft section of `sdlc-ux`: states, tokens, shared controls, ARIA
-patterns. Raw hex/arbitrary px values fail `ui-values.sh`.
+When a slice touches a user-visible surface, follow `sdlc-ux` (Frontend craft):
+states, tokens, shared controls, ARIA patterns. Raw hex/arbitrary px values
+fail `ui-values.sh`.
 
 ## Hard rules
 

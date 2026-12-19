@@ -22,6 +22,8 @@ every slice. Exact commands from `.agents/sdlc.json` `commands` (mirrored in
 - `.commands.typecheck`
 - `.commands.lintChanged` (or `.commands.lint`), changed files only when the
   tool supports it
+- `.commands.unit` for the modules the slice touched, plus the affected
+  integration subset when the slice touches the DB or an API route
 
 Red ⇒ fix before committing. Do not record a report for fast runs; they are
 part of the implement loop.
@@ -75,14 +77,8 @@ hand-written summary.
 
 ## Delta discipline
 
-The full gate runs once at the source head. After it:
-
-- docs/evidence-only delta → no re-run; `verify-handoff.sh` accepts the
-  existing stamps;
-- test-only delta → re-run only the affected test tier and changed-file
-  static checks, and record the test command with `evidence.sh` at the new
-  head; do not re-run the full build/audit or the deep stages;
-- source change → run the full gate again.
+The full gate runs once at the source head. Post-gate deltas follow
+`contracts/deltas.md`.
 
 ## Dependency changes
 
@@ -106,9 +102,9 @@ If the diff touches the dependency manifest or lockfile:
 - Zero new suppressions, skipped tests, or deleted tests.
 - Changed-line coverage meets the project threshold (default ≥ 80 %) for new
   logic when `.gates.coverage` is true. A missing command is **blocked** — do
-  not estimate; Foundation ownership in `AGENTS.md` may record it `deferred`.
+  not estimate; the project's `AGENTS.md` may record it `deferred`.
 - The full build must produce the same artifact shape CI builds.
-- Dependency audit: no new high/critical advisory. Apply the same Foundation
+- Dependency audit: no new high/critical advisory. Apply the same `deferred`
   rule when the profile has no audit command.
 - Dead code: no unreferenced production module when `.commands.deadCode` is
   configured; replaced paths are deleted or merged unless a documented external

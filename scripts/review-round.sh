@@ -6,13 +6,13 @@
 # refused; re-dispatching one family is allowed only with `--retry <family>`
 # and only while that family's report does not name the head.
 #
-# Round budget: rounds 1 and 2 are ordinary. Round 3 verifies round 2's
-# blocking fixes (`--fix-verify`). Rounds 4 and 5 are convergent extensions
-# (`--extend`): the previous round closed `fail`, every blocking finding it
-# recorded has a `--resolves <family:id>=<commit>`, and the delta between the
-# reviewed head and the new head is fix-only (tests and docs allowed). The
-# blocking count must not grow between rounds. Past five rounds the head is
-# blocked and a human decides next.
+# Round budget: `.gates.reviewRounds` (default 5). Rounds 1 and 2 are ordinary.
+# Round 3 verifies round 2's blocking fixes (`--fix-verify`). Rounds 4 through
+# the budget are convergent extensions (`--extend`): the previous round closed
+# `fail`, every blocking finding it recorded has a `--resolves
+# <family:id>=<commit>`, and the delta between the reviewed head and the new
+# head is fix-only (tests and docs allowed). The blocking count must not grow
+# between rounds. Past the budget the head is blocked and a human decides next.
 #
 # Each new round first keeps the previous round's reports under
 # `reports/rounds/round-<n>/`, so a later round never erases the evidence
@@ -53,6 +53,11 @@ issue="$1"
   echo "review-round: invalid ticket id '$issue'" >&2
   exit 2
 }
+max_rounds="$(sdlc_manifest_get ".gates.reviewRounds" "5")"
+case "$max_rounds" in
+'' | *[!0-9]*) max_rounds=5 ;;
+esac
+[ "$max_rounds" -ge 1 ] || max_rounds=5
 file="$dir/reviews.json"
 reports_dir="$dir/reports"
 family_re='^(glm|haiku|qwen)$'
@@ -236,8 +241,8 @@ start)
     fi
   fi
 
-  if [ "$next" -gt 5 ]; then
-    echo "review-round: three rounds and two extensions are used; the head is blocked and a human decides next" >&2
+  if [ "$next" -gt "$max_rounds" ]; then
+    echo "review-round: all $max_rounds review rounds are used; the head is blocked and a human decides next" >&2
     exit 1
   fi
   if [ "$next" -eq 3 ] && [ "$fix_verify" -ne 1 ]; then
@@ -249,14 +254,14 @@ start)
     exit 1
   fi
   if [ "$next" -ge 4 ] && [ "$extend" -ne 1 ]; then
-    echo "review-round: rounds 4 and 5 are convergent extensions; start one with --extend" >&2
+    echo "review-round: rounds 4 through $max_rounds are convergent extensions; start one with --extend" >&2
     exit 1
   fi
 
   resolved_json="[]"
   if [ "$extend" -eq 1 ]; then
     if [ "$next" -lt 4 ]; then
-      echo "review-round: --extend is for rounds 4 and 5; rounds 1-3 have their own modes" >&2
+      echo "review-round: --extend is for rounds 4 through $max_rounds; rounds 1-3 have their own modes" >&2
       exit 1
     fi
     if [ "$last_status" != "fail" ]; then

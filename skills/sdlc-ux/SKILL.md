@@ -6,9 +6,6 @@ disable-model-invocation: true
 
 # UX
 
-Check `.gates.ux` in `.agents/sdlc.json`: when it is `false`, write
-`status: skip` with that reason and stop.
-
 Runs only when the diff touches a user-visible surface or the queries behind
 one. If it does not, write `status: skip` with the reason and stop — a silent
 pass is forbidden.
@@ -29,37 +26,34 @@ pass is forbidden.
   horizontal scrolling.
 - Motion: new or changed animation respects `prefers-reduced-motion`.
 
-## Frontend craft — any UI change
+## Frontend craft — build and verify
 
 - **States:** every data view has loading, empty, error and success states; a
-  pending state appears immediately on interaction.
-- **Tokens only:** colours, spacing and type come from design tokens. Raw hex
-  values and arbitrary pixel values added to UI files fail
+  pending state appears immediately on interaction (within the first paint),
+  before the response arrives. Errors show what failed and what to do next, not
+  a raw stack.
+- **Tokens only:** colours, spacing and type come from design tokens. Raw hex,
+  `rgb()`/`hsl()` literals and arbitrary pixel values added to UI files fail
   `scripts/ui-values.sh`. The same kind of element uses the same value; both
   themes are checked.
-- **Shared controls:** reuse the existing control; do not fork a second button
-  or dialog. Follow the WAI-ARIA authoring pattern for each widget.
+- **Shared controls:** reuse the existing button, input, dialog and layout
+  primitives; extend the shared control rather than forking a second one.
+  Follow the WAI-ARIA authoring pattern for each widget; keyboard reach and
+  operate come before hover polish.
 - **Focus and motion:** dialogs trap and restore focus; route changes move
   focus to the heading; animation respects `prefers-reduced-motion`.
+- **State hygiene:** keep state at the lowest owner that needs it; derive what
+  can be derived. Do not copy server data into local state unless the screen
+  edits it. A component replacement deletes the old component in the same slice
+  (replace, don't stack). Test behaviour through roles/labels (user-visible),
+  not DOM shape.
 
 ## Interaction performance
 
-Owned by `contracts/interaction-performance.md` — read it; the rules below are
-that contract's checklist, not a second copy.
-
-- Read the project budget from `.agents/sdlc.json` `quality.performance` (and the
-  doc it names, or `AGENTS.md` / the specs). If a changed surface has no declared
-  budget, report the delta and mark `blocked` so a human sets one.
-- Bundle delta for each touched entry point against the declared byte budget.
-- Query/request count: no N+1 or added round trip; respect any round-trip bound;
-  the new query uses an index or the plan says why not. Capture `EXPLAIN
-  ANALYZE` before/after and revert an index that did not change the plan.
-- Deterministic interaction guard: assert the structural behaviour in CI or a
-  required preview check, not only locally.
-- Sample performance artifacts satisfy `scripts/check-perf-sample.sh`
-  (`evidence/perf-sample.json`, median of ≥5 alternating runs). Preview timings
-  are collected by `sdlc-smoke` / `sdlc-preview`, not here. A number without a
-  tool artifact is "not measured".
+Owned by `contracts/interaction-performance.md` — read it; it is the single
+owner of the budget, bundle/query metrics, deterministic interaction guard and
+perf-sample artifact. If a changed surface has no declared budget, report the
+delta and mark `blocked` so a human sets one.
 
 ## Write
 
@@ -83,9 +77,8 @@ that contract's checklist, not a second copy.
 - Perf sample: `.agent/<issue>/evidence/perf-sample.json` · verdict
 ```
 
-A test-only addition made here (for example an a11y spec) is a test-only delta:
-record the walk at its head, re-run only the affected tier, and do not
-invalidate check/test/security/adversarial or reopen a pass review.
+A test-only addition made here (for example an a11y spec) follows
+`contracts/deltas.md`.
 
 Record the gate from the script:
 

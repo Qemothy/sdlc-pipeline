@@ -103,6 +103,13 @@ assert_eq "gate skip with reason exits 0" "$code" 0
 assert_eq "gate unknown stage exits 1" "$code" 1
 assert_contains "gate ledger has head sha" "$(cd "$repo" && jq -r '.intake.head // ""' .agent/1/reports/gates.json)" "$(git -C "$repo" rev-parse HEAD)"
 
+repo="$(new_repo gate-disabled)"
+(cd "$repo" && jq '.gates.ux = false' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+(cd "$repo" && mkdir -p .agent/1/reports && printf 'report\n' > .agent/1/reports/ux.md)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 ux pass --artifact .agent/1/reports/ux.md 2>&1)"; code=$?
+assert_eq "gate pass is refused for a disabled gate" "$code" 1
+assert_contains "disabled gate refusal names the switch" "$out" ".gates.ux=false"
+
 # ---------- delta-classify ----------
 repo="$(new_repo delta)"
 source "$pipeline/scripts/delta-classify.sh"

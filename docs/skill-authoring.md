@@ -16,7 +16,7 @@ instruction that closes that loophole. Keep the scenario as a pressure case in
 
 ## Measure, do not trust
 
-`evals/run.sh` (static) validates cases and lints skills in CI.
+`scripts/eval-run.sh` (static) validates cases and lints skills in CI.
 `EVAL_LIVE=1 EVAL_MODEL=<pinned model> EVAL_TRIALS=2 scripts/eval-run.sh` runs
 each case in a scratch repo, asserts on the files the agent actually produced
 (not its self-report), and appends to `evals/results.jsonl`. Keep a negative
@@ -46,8 +46,7 @@ deduplicated issue per run when the tracker adapter supports `create`.
 
 ## Model escalation
 
-After three failed fix rounds on one ticket, a fresh implementer session on the
-stronger model takes over (record in `implement.md`) instead of repeating round
-four with the same reasoning. Record optional token use per stage in
-`.agent/<issue>/evidence/tokens.jsonl` (`{"stage":"...","tokens":123}`) and
-summarize with `scripts/cost-report.sh <issue>`.
+Escalation rules and bounds are owned by `contracts/ci-retries.md`. Record
+optional token use per stage in `.agent/<issue>/evidence/tokens.jsonl`
+(`{"stage":"...","tokens":123}`) and summarize with
+`scripts/cost-report.sh <issue>`.

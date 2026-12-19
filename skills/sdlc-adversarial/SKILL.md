@@ -12,9 +12,6 @@ intermittent attempt twice before recording it; verify an existing fix by
 running the probe before writing a new one. For money, credits or concurrency
 paths, consider a statechart or formal check for the invariant in `sdlc-plan`.
 
-Check `.gates.adversarial` in `.agents/sdlc.json`: when it is `false`, write
-`status: skip` with that reason and stop.
-
 ## Scope
 
 Derive the attack plan from the diff and `plan.md`'s attack surface. Attack only
@@ -30,7 +27,7 @@ Families to consider, and only those the change exposes:
 - **Money / credits** — negative or zero amounts, double debit, refund above
   charge, plan-limit bypass.
 - **Time / locale** — DST boundaries, timezone mismatch, past/future limits,
-  national-id/checksum validation.
+  identifier checksum validation.
 - **Files / URLs** — oversized or wrong type, signed-URL expiry and reuse, path
   traversal.
 - **Rate limits / enumeration** — only where the spec names a limit.
@@ -67,9 +64,8 @@ point.
 2. Hand the implementer the exact command and expected/observed output.
 3. The fix must add that case to the permanent test suite (`sdlc-test`), not
    just patch the probe.
-4. Re-run the family. A test-only follow-up re-runs only the affected test or
-   probe at its new head; it does not reopen review after a pass. Cap: 2
-   attempts per family, 3 families, then blocked.
+4. Re-run the family. A test-only follow-up follows `contracts/deltas.md`. Cap:
+   2 attempts per family, 3 families, then blocked.
 
 ## Floor
 

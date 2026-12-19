@@ -31,8 +31,11 @@ while IFS= read -r hit; do
   fi
 done < <(grep -rnoE '`(\.agents/pipeline/[A-Za-z0-9._/-]+|skills/[A-Za-z0-9._/-]+)`' "$root/skills" "$root/contracts" "$root/templates" "$root/README.md" 2>/dev/null || true)
 
-# Templates must not carry consumer-specific identifiers.
-leaks="$(grep -rnE 'antidotum|Qemothy|org-misty|patient-band|PESEL|NIP' "$root/skills" "$root/contracts" "$root/templates" "$root/agents" 2>/dev/null || true)"
+# The portable pipeline must not carry consumer-specific identifiers or one
+# project's domain vocabulary.
+leaks="$(grep -rnE 'antidotum|Qemothy|org-misty|patient-band|PESEL|NIP|\bpatient\b|\bdesk\b|\bstaff\b|\bsuperuser\b|\bclinic\b|Foundation|§6\.2|/api/health|national-id|test:e2e:install' \
+  "$root/skills" "$root/contracts" "$root/templates" "$root/agents" "$root/scripts" "$root/bin" \
+  --exclude=doc-check.sh 2>/dev/null || true)"
 if [ -n "$leaks" ]; then
   printf 'doc-check: consumer-specific identifiers leaked into the portable pipeline:\n%s\n' "$leaks" >&2
   fail=1
