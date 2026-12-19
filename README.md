@@ -12,7 +12,6 @@ technology**: its manifest, adapters, product docs, specs, and code.
 ```text
 pipeline repo (pinned as .agents/pipeline submodule in a consumer)
 ├── bin/sdlc             dispatcher: doctor, config, render-agents, adapters
-├── contracts/           adapter contract, manifest docs, JSON schemas
 ├── skills/              portable skills (sdlc-* + grilling skills)
 ├── agents/              role agent templates (model placeholders)
 ├── scripts/             deterministic gate, evidence, handoff, review scripts

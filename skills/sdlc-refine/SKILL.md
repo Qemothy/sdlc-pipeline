@@ -28,14 +28,10 @@ own.
 
 1. Smallest change that addresses the feedback; stay inside the PR's scope.
 2. Add or adjust the test that proves it.
-3. Re-run by **delta** (`contracts/deltas.md`), not the whole pipeline: only
-   the affected tier and stages re-run. A source change still moves the head
-   and needs the stages `contracts/deltas.md` names; a test-only or
-   docs/evidence-only change does not reopen review; a clean rebase is carried
-   with `review-round.sh rebase` per that contract.
-4. Preview stays the same PR. CI/preview triggering follows
-   `contracts/ci-retries.md`; after pushing, request a fresh run at the new
-   head and re-run `sdlc-preview` + `sdlc-smoke` if the change is user-visible.
+3. Re-run only what the delta requires (`contracts/deltas.md`), not the whole
+   pipeline.
+4. Same PR: after pushing, request a fresh run (`contracts/ci-retries.md`) and
+   re-run `sdlc-preview` + `sdlc-smoke` if the change is user-visible.
 
 ## Update the PR
 

@@ -8,10 +8,8 @@ sets one.
 
 ## When it applies
 
-Any change to a UI surface, a query/data path, or in-app navigation. Intake
-requires the ticket's `## Interaction performance` block (journeys, budget,
-deterministic guard, or an explicit "None — no UI, data-path, or navigation
-change"). A ticket without it is `blocked` at intake.
+Any change to a UI surface, a query/data path, or in-app navigation. The ticket
+declares it in an `## Interaction performance` block (checked by `sdlc-intake`).
 
 ## Deterministic interaction guard
 
@@ -47,7 +45,6 @@ passed. A number without a tool artifact is "not measured".
 
 ## Preview gates
 
-`sdlc-smoke` / `sdlc-preview` own preview measurements: Lighthouse thresholds
-LCP ≤ 2500 ms, INP ≤ 200 ms, CLS ≤ 0.1 (`scripts/lighthouse-check.sh`; category
-scores are warnings because local runs are noisy), and the preview header/redirect
-check (`scripts/check-headers.sh`).
+`sdlc-smoke` owns preview measurements: Lighthouse Core Web Vitals
+(`scripts/lighthouse-check.sh`, LCP ≤ 2500 ms, INP ≤ 200 ms, CLS ≤ 0.1) and the
+header/redirect check (`scripts/check-headers.sh`).

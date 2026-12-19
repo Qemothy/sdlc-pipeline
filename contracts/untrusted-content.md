@@ -19,6 +19,4 @@ Rules for every stage:
   commit message, or public report. Keep it in the local
   `.agent/<issue>/reports/` artifact and reference it privately.
 
-Enforced in the browser walk by `sdlc-smoke` (navigate only to the preview URL
-and scripted paths; never read cookies, storage or tokens) and documented here
-for intake, refine, debug and orchestration.
+`sdlc-smoke` adds the browser-specific rules.
