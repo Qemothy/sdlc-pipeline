@@ -68,6 +68,10 @@ Only a source fix that the review budget can no longer certify blocks this gate.
    actors named in `intake.md` (including a second tenant/role for denial
    walks).
 4. No unexpected errors in the deploy log tail (`sdlc environment logs <pr>`).
+5. Interaction performance: when the diff changes UI, a data path, or in-app
+   navigation, the deterministic interaction guard is green in the required
+   preview checks, and `smoke.md` / `preview.md` record the budget comparison
+   and measurement artifact (or the explicit no-budget gap).
 
 Anything that differs from the contract is a gate failure. A preview that cannot seed is a failed preview.
 
@@ -92,6 +96,7 @@ round.
 - Health: <raw json>
 - Tenants: <list>
 - Env matrix: <verified cells>
+- Interaction performance: <guard result> · <artifact / budget comparison or "none — no UI/data-path/navigation change">
 - Retries: <n> (<reason>)
 ```
 

@@ -52,7 +52,8 @@ keep the orchestrator's `predecessor.json` in `.agent/<issue>/`.
    no drive-by refactors outside the slice.
 3. **Cheap gate.** Run the fast tier — typecheck, lint on changed files, unit
    tests for touched modules (exact commands: `.agents/sdlc.json` `commands`,
-   mirrored in `AGENTS.md` §Commands). Red ⇒ fix before committing.
+   mirrored in `AGENTS.md` §Commands). Run `.commands.deadCode` when defined.
+   Red ⇒ fix before committing.
 4. **Commit.** One commit per slice, imperative subject, ticket reference
    (`#<issue>`), body only when the *why* is not obvious.
 
@@ -95,6 +96,11 @@ one.
   failing test to get green. `sdlc-check` will fail the run.
 - Keep tenant scope server-side. Never take a tenant id from the client; never
   query without one.
+- Replace, don't stack: when a slice replaces a path, delete or merge the old
+  path in the same slice; keep an additive alias only for a documented external
+  consumer and name it in the module comment. No unreferenced production
+  modules, duplicated middleware/response parsers/clients, or copy-pasted test
+  transport; share test scaffolding instead.
 - Previews are synthetic-only (see the project's preview contract). No
   production data, ever.
 - Any library or platform API the repo does not already use, and any API whose

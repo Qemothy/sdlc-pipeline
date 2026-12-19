@@ -186,6 +186,15 @@ change. A refactor that leaves the count unchanged moves complexity rather than
 removing it: report it as `should-fix` and name the remedy that removes a branch,
 a mode or a layer.
 
+**Blocking standards findings.** Treat these as `blocking` when this diff
+introduces or leaves them in a path it touches: an unreferenced production
+module; a replaced path kept beside its replacement without a documented external
+consumer; duplicated production middleware/response parsers/clients; copy-pasted
+test transport where shared scaffolding exists; or a deterministic interaction
+guard for changed pending/in-place/shell-first behaviour that exists only
+locally instead of in CI or a required preview check. Fix them in the diff, or
+link a named follow-up issue before handoff.
+
 ## Aggregate
 
 Write `.agent/<issue>/reports/review.md`:

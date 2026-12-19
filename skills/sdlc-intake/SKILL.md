@@ -14,6 +14,9 @@ Turn a ticket into a runnable brief, or stop before spending anything on it.
 - `docs/agents/ticket-template.md` — the shape a ticket must have (local
   override, else `.agents/pipeline/templates/docs/agents/ticket-template.md`).
 - The paths in `.agents/sdlc.json` `docs` — specs, glossary (`CONTEXT.md`), ADRs.
+- The project interaction-performance budget: `.agents/sdlc.json`
+  `quality.performance` and the doc it names, for tickets touching a UI surface,
+  data path, or in-app navigation.
 - The ticket itself: `.agents/pipeline/bin/sdlc tickets view <n> --json`
   (title, body, state, labels, assignees, comments, declared blockers).
 
@@ -65,6 +68,10 @@ All of these must hold:
 5. No open blockers reported by the tracker, **or** every open blocker is a
    verified predecessor (see below), **or** the planner's batch graph places
    this ticket as a stacked child with a verified predecessor.
+6. For a ticket changing a UI surface, query/data path, or in-app navigation,
+   the body has an `## Interaction performance` block naming the affected
+   journeys, the declared budget, and the deterministic guard (or explicitly
+   states `None — no UI, data-path, or navigation change`).
 
 If any is missing: comment the exact gaps on the ticket
 (`.agents/pipeline/bin/sdlc tickets comment <n> --body "..."`), add the
@@ -120,6 +127,9 @@ Write `.agent/<issue>/intake.md`:
 ## Preview scenario
 Tenants: … · Actors: … · Path: … · Expected: …
 
+## Interaction performance
+<copy the ticket's journeys, budget, and deterministic guard; or None>
+
 ## Assumptions and dependencies
 - <assumption, how it was resolved>
 
@@ -135,4 +145,5 @@ None. (Any question here means status: blocked.)
 ## Gate
 
 `pass` only when every field is filled and there are zero open questions.
-Otherwise `blocked` with the reason the human needs to act on.
+Otherwise `blocked` with the reason the human needs to act on. A UI, data-path,
+or navigation ticket without the interaction-performance block is `blocked`.
