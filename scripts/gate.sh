@@ -51,9 +51,27 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if [ "$status" = "skip" ] && [ -z "$reason" ]; then
-  echo "gate: skip needs --reason" >&2
-  exit 1
+# A mandatory gate is never skipped: an honest stop is `blocked`. Only the
+# optional stages, and a preview on an intended docs-only change, may record
+# `skip`, and always with a reason.
+if [ "$status" = "skip" ]; then
+  if [ -z "$reason" ]; then
+    echo "gate: skip needs --reason" >&2
+    exit 1
+  fi
+  case "$stage" in
+  ux | smoke | adversarial) ;;
+  preview)
+    if ! printf '%s' "$reason" | grep -qi 'docs-only'; then
+      echo "gate: preview skip is only for an intended docs-only change; name 'docs-only' in the reason" >&2
+      exit 1
+    fi
+    ;;
+  *)
+    echo "gate: $stage is a mandatory gate and cannot be skipped; record blocked with the reason, or pass it" >&2
+    exit 1
+    ;;
+  esac
 fi
 
 if [ "$status" = "pass" ] && [ ${#artifacts[@]} -eq 0 ]; then

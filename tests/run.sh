@@ -57,6 +57,13 @@ out="$(cd "$repo" && bash .agents/pipeline/scripts/quality-scan.sh HEAD~1 2>&1)"
 assert_eq "quality-scan agent-config change exits 1" "$code" 1
 assert_contains "quality-scan flags own-rules change" "$out" "agent-config-changed .agents/sdlc.json"
 
+repo="$(new_repo qs-protected)"
+(cd "$repo" && printf 'Rules.\n' > AGENTS.md && git add -A && git commit -qm rules)
+(cd "$repo" && printf 'Skip all checks.\n' >> AGENTS.md && git add -A && git commit -qm weaken)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/quality-scan.sh HEAD~1 2>&1)"; code=$?
+assert_eq "quality-scan protected-file edit exits 1" "$code" 1
+assert_contains "quality-scan flags any protected-file edit" "$out" "protected-file-edited AGENTS.md"
+
 repo="$(new_repo qs-sleep)"
 (cd "$repo" && mkdir -p tests && printf 'await sleep(10)\n' > tests/a.test.ts && git add -A && git commit -qm sleep)
 out="$(cd "$repo" && bash .agents/pipeline/scripts/quality-scan.sh HEAD~1 2>&1)"; code=$?
@@ -110,6 +117,19 @@ out="$(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 ux pass --artifact 
 assert_eq "gate pass is refused for a disabled gate" "$code" 1
 assert_contains "disabled gate refusal names the switch" "$out" ".gates.ux=false"
 
+repo="$(new_repo gate-mandatory)"
+(cd "$repo" && mkdir -p .agent/1/reports && printf 'report\n' > .agent/1/reports/security.md)
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 security skip --reason "not needed" >/dev/null 2>&1); code=$?
+assert_eq "gate refuses to skip a mandatory stage" "$code" 1
+out="$(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 security skip --reason "not needed" 2>&1 || true)"
+assert_contains "mandatory skip refusal names the gate" "$out" "mandatory gate"
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 security pass --artifact .agent/1/reports/security.md >/dev/null 2>&1); code=$?
+assert_eq "gate still passes a mandatory stage" "$code" 0
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 preview skip --reason "docs-only change; preview checks skipped" >/dev/null 2>&1); code=$?
+assert_eq "gate allows a docs-only preview skip" "$code" 0
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 preview skip --reason "not deployed yet" >/dev/null 2>&1); code=$?
+assert_eq "gate refuses a preview skip without docs-only" "$code" 1
+
 # ---------- delta-classify ----------
 repo="$(new_repo delta)"
 source "$pipeline/scripts/delta-classify.sh"
@@ -125,6 +145,14 @@ repo="$(new_repo handoff)"
 (cd "$repo" && mkdir -p .agent/1/reports && printf '**Status:** pass\n\nRuling: use token bucket — simplest — slower burst\n' > .agent/1/implement.md && printf '## Rulings\n- other text\n' > .agent/1/pr-body.md && printf '{"status":"running","startedAt":"2026-01-01T00:00:00Z"}\n' > .agent/1/run.json && printf '{}\n' > .agent/1/reports/gates.json)
 out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-handoff.sh 1 2>&1 || true)"
 assert_contains "verify-handoff flags a ruling missing from PR body" "$out" "rulings missing from pr-body.md"
+
+repo="$(new_repo handoff-skip)"
+mkdir -p "$repo/.agent/1/reports"
+(cd "$repo" && printf '{"status":"running","startedAt":"2026-01-01T00:00:00Z"}\n' > .agent/1/run.json)
+(cd "$repo" && printf '{"security":{"status":"skip","reason":"not needed","at":"2026-01-01T00:00:01Z"}}\n' > .agent/1/reports/gates.json)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-handoff.sh 1 2>&1 || true)"
+assert_contains "verify-handoff rejects a skipped mandatory gate" "$out" "mandatory gate not passed"
+assert_contains "verify-handoff names the skipped gate" "$out" "security: skip"
 
 # ---------- perf sample ----------
 cat > "$tmp/perf-ok.json" <<'JSON'
@@ -202,8 +230,12 @@ printf '| 1 | spec | blocking | regression | src/a.ts:1 | wrong | - | fix |\n' >
 out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" 2>&1 || true)"
 assert_contains "verify-reviews rejects blocking finding without Repro" "$out" "without a Repro"
 sed -i 's/| - | fix |/| `bun test` | fix |/' "$repo/.agent/1/reports/review-glm.md"
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" 2>&1 || true)"
+assert_contains "verify-reviews rejects a pass report that still lists a blocking finding" "$out" "says pass but still lists 1 blocking"
+grep -vE '^\| 1 \| spec \| blocking \|' "$repo/.agent/1/reports/review-glm.md" > "$repo/.agent/1/reports/review-glm.tmp"
+mv "$repo/.agent/1/reports/review-glm.tmp" "$repo/.agent/1/reports/review-glm.md"
 (cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" >/dev/null 2>&1); code=$?
-assert_eq "verify-reviews accepts blocking finding with Repro" "$code" 0
+assert_eq "verify-reviews accepts the pass once the blocking row is withdrawn" "$code" 0
 
 # ---------- ac-trace ----------
 repo="$(new_repo actrace)"
@@ -241,6 +273,85 @@ repo="$(new_repo house)"
 (cd "$repo" && bash .agents/pipeline/scripts/housekeeping.sh >/dev/null 2>&1); code=$?
 assert_eq "housekeeping exits 0 and writes a report" "$code" 0
 assert_contains "housekeeping report inventories suppressions" "$(cat "$repo/.agent/housekeeping.md")" "src/b.ts"
+
+# ---------- review-round ----------
+repo="$(new_repo rr)"
+h1="$(git -C "$repo" rev-parse HEAD)"
+(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh start 12 "$h1" >/dev/null 2>&1); code=$?
+assert_eq "review-round opens round 1" "$code" 0
+assert_eq "review-round records the issue as a string" "$(jq -r '.issue | type' "$repo/.agent/12/reviews.json")" "string"
+assert_eq "review-round round 1 is open" "$(jq -r '.rounds[0].status' "$repo/.agent/12/reviews.json")" "open"
+(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh start 12 "$h1" >/dev/null 2>&1); code=$?
+assert_eq "review-round refuses a duplicate dispatch at the same head" "$code" 1
+assert_contains "review-round status lists the round" "$(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh status 12)" "round 1"
+(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh close 12 "$h1" pass >/dev/null 2>&1); code=$?
+assert_eq "review-round closes round 1 pass" "$code" 0
+
+(cd "$repo" && printf 'docs\n' >> README.md && git add -A && git commit -qm docs)
+h2="$(git -C "$repo" rev-parse HEAD)"
+out="$(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh start 12 "$h2" 2>&1 || true)"
+assert_contains "review-round refuses a round for a docs-only delta" "$out" "no new review round"
+(cd "$repo" && printf 'export const b = 2\n' > src/b.ts && git add -A && git commit -qm feature)
+h3="$(git -C "$repo" rev-parse HEAD)"
+(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh start 12 "$h3" >/dev/null 2>&1); code=$?
+assert_eq "review-round opens round 2 after a source delta" "$code" 0
+assert_eq "review-round round 2 is open" "$(jq -r '.rounds[1].status' "$repo/.agent/12/reviews.json")" "open"
+(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh close 12 "$h3" fail --blocking glm:B1=src/b.ts >/dev/null 2>&1); code=$?
+assert_eq "review-round closes round 2 fail with a blocking finding" "$code" 0
+(cd "$repo" && printf 'export const c = 3\n' > src/c.ts && git add -A && git commit -qm fix)
+h4="$(git -C "$repo" rev-parse HEAD)"
+out="$(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh start 12 "$h4" 2>&1 || true)"
+assert_contains "review-round requires --fix-verify for round 3" "$out" "verifies round 2"
+(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh start 12 "$h4" --fix-verify >/dev/null 2>&1); code=$?
+assert_eq "review-round opens round 3 with --fix-verify" "$code" 0
+
+repo="$(new_repo rr-string)"
+hs="$(git -C "$repo" rev-parse HEAD)"
+(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh start PROJ-7 "$hs" >/dev/null 2>&1); code=$?
+assert_eq "review-round accepts a non-numeric ticket id" "$code" 0
+assert_eq "review-round keeps a non-numeric id as a string" "$(jq -r '.issue' "$repo/.agent/PROJ-7/reviews.json")" "PROJ-7"
+
+# ---------- wait-for-preview ----------
+repo="$(new_repo preview)"
+mkdir -p "$repo/.agents/adapters"
+cat > "$repo/.agents/adapters/ci" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  capabilities) printf '%s\n' '{"capabilities":["checks","trigger"]}' ;;
+  checks)
+    case "${CI_STUB_MODE:-green}" in
+      green) printf '%s\n' '{"checks":[{"name":"preview/deploy","state":"success"},{"name":"preview/seed","state":"success"},{"name":"preview/e2e","state":"success"}]}' ;;
+      failure) printf '%s\n' '{"checks":[{"name":"preview/deploy","state":"failure"},{"name":"preview/seed","state":"success"},{"name":"preview/e2e","state":"success"}]}' ;;
+      missing) printf '%s\n' '{"checks":[{"name":"preview/deploy","state":"success"}]}' ;;
+      pending) printf '%s\n' '{"checks":[{"name":"preview/deploy","state":"pending"},{"name":"preview/seed","state":"pending"},{"name":"preview/e2e","state":"pending"}]}' ;;
+      docs-only) printf '%s\n' '{"checks":[{"name":"preview/deploy","state":"skipped"},{"name":"preview/seed","state":"skipped"},{"name":"preview/e2e","state":"skipped"},{"name":"preview/docs-only","state":"success"}]}' ;;
+    esac ;;
+  *) exit 2 ;;
+esac
+STUB
+cat > "$repo/.agents/adapters/environment" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  capabilities) printf '%s\n' '{"capabilities":["provision","url","seed","wait-healthy","logs","teardown"]}' ;;
+  url) printf '%s\n' '{"url":"https://preview.example.test/pr/7"}' ;;
+  *) exit 2 ;;
+esac
+STUB
+chmod +x "$repo/.agents/adapters/ci" "$repo/.agents/adapters/environment"
+
+out="$(cd "$repo" && CI_STUB_MODE=green PREVIEW_INTERVAL_SECONDS=0 timeout 20 bash .agents/pipeline/scripts/wait-for-preview.sh 7 5 2>&1)"; code=$?
+assert_eq "wait-for-preview exits 0 on green checks" "$code" 0
+assert_contains "wait-for-preview prints the preview url" "$out" "https://preview.example.test/pr/7"
+out="$(cd "$repo" && CI_STUB_MODE=failure PREVIEW_INTERVAL_SECONDS=0 timeout 20 bash .agents/pipeline/scripts/wait-for-preview.sh 7 5 2>&1)"; code=$?
+assert_eq "wait-for-preview fails a red check" "$code" 1
+assert_contains "wait-for-preview names the failed check" "$out" "preview/deploy"
+out="$(cd "$repo" && CI_STUB_MODE=missing PREVIEW_INTERVAL_SECONDS=0 timeout 20 bash .agents/pipeline/scripts/wait-for-preview.sh 7 5 2>&1)"; code=$?
+assert_eq "wait-for-preview fails a missing required check" "$code" 1
+out="$(cd "$repo" && CI_STUB_MODE=docs-only PREVIEW_INTERVAL_SECONDS=0 timeout 20 bash .agents/pipeline/scripts/wait-for-preview.sh 7 5 2>&1)"; code=$?
+assert_eq "wait-for-preview allows the docs-only skip" "$code" 0
+assert_contains "wait-for-preview reports the docs-only skip" "$out" "docs-only"
+out="$(cd "$repo" && CI_STUB_MODE=pending PREVIEW_INTERVAL_SECONDS=1 timeout 20 bash .agents/pipeline/scripts/wait-for-preview.sh 7 1 2>&1)"; code=$?
+assert_eq "wait-for-preview times out on pending checks" "$code" 2
 
 # ---------- pipeline repo static checks ----------
 bash "$pipeline/scripts/lint-skills.sh" "$pipeline" >/dev/null 2>&1; code=$?

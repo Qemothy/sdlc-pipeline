@@ -87,7 +87,9 @@ and domain knowledge stay in `AGENTS.md`, specs, `CONTEXT.md`, and ADRs.
   check, test core, review, security, preview environment, PR/handoff).
   `ux`, `smoke`, `e2e`, `adversarial`, `coverage` toggle optional stages;
   `reviewRounds` is the maximum review rounds (default 5). A disabled stage is
-  recorded `skip` with a reason, never a silent pass.
+  recorded `skip` with a reason, never a silent pass. The mandatory stages
+  (intake, plan, implement, check, test, security, review, pr) are never
+  skipped; an honest stop is `blocked`.
 - `tickets` — tracker label vocabulary. Defaults: `ready-for-agent`,
   `needs-info`. `closingPattern` is an extended regular expression checked
   against the PR body with `{{issue}}` replaced by the ticket id; default

@@ -167,14 +167,36 @@ elif [ "$want_head" != "$head" ]; then
   fail=1
 fi
 
-# Every gate is pass, or skip with a written reason.
-not_passed="$(jq -r '
+# Every mandatory gate is pass; the optional stages are pass or a reasoned
+# skip. A preview skip is only the docs-only marker. A skipped mandatory gate
+# (an edited ledger) is not a certification.
+mandatory_gates='["intake","plan","implement","check","test","security","review","pr"]'
+optional_gates='["adversarial","ux","preview","smoke"]'
+not_passed="$(jq -r --argjson m "$mandatory_gates" '
   to_entries[]
-  | select(.value.status != "pass" and (.value.status != "skip" or (.value.reason // "") == ""))
+  | select(.key as $k | $m | index($k))
+  | select(.value.status != "pass")
   | "\(.key): \(.value.status)"
 ' "$gates")"
 if [ -n "$not_passed" ]; then
-  printf 'handoff: gate not passed:\n%s\n' "$not_passed" >&2
+  printf 'handoff: mandatory gate not passed:\n%s\n' "$not_passed" >&2
+  fail=1
+fi
+optional_bad="$(jq -r --argjson o "$optional_gates" '
+  to_entries[]
+  | select(.key as $k | $o | index($k))
+  | select(.value.status != "pass")
+  | select(.value.status != "skip" or ((.value.reason // "") == ""))
+  | "\(.key): \(.value.status)"
+' "$gates")"
+if [ -n "$optional_bad" ]; then
+  printf 'handoff: optional gate neither passed nor skipped with a reason:\n%s\n' "$optional_bad" >&2
+  fail=1
+fi
+preview_status="$(jq -r '.preview.status // empty' "$gates")"
+preview_reason="$(jq -r '.preview.reason // empty' "$gates")"
+if [ "$preview_status" = "skip" ] && ! printf '%s' "$preview_reason" | grep -qi 'docs-only'; then
+  echo "handoff: the preview gate may only be skipped for an intended docs-only change" >&2
   fail=1
 fi
 
