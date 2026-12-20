@@ -643,6 +643,50 @@ for pack in "$pipeline"/packs/*/pack.json; do
 done
 assert_eq "every stack pack points at an existing fixture repo" "$missing_fixtures" ""
 
+# review-package.sh: Round 1 is full, Round 2+ after a closed fail round is fix-verify delta
+repo="$(new_repo review-pkg-delta)"
+(cd "$repo" && git checkout -q -b feat/r1 && mkdir -p src && printf 'a1\n' > src/a.txt && printf 'b1\n' > src/b.txt && git add src && git commit -q -m "r1 changes")
+r1_head="$(git -C "$repo" rev-parse HEAD)"
+(cd "$repo" && bash .agents/pipeline/scripts/review-package.sh 1 "$r1_head" >/dev/null 2>&1)
+assert_contains "review-package round 1 uses full mode" "$(cat "$repo/.agent/1/review-package.md")" "**Mode:** full"
+assert_contains "review-package round 1 diff includes a.txt" "$(cat "$repo/.agent/1/review.diff")" "src/a.txt"
+# Simulate round 1 closed fail with a blocking finding, then a fix commit touching only b.txt
+(cd "$repo" && mkdir -p .agent/1/reports && jq -n --arg h "$r1_head" '{issue:"1",rounds:[{round:1,head:$h,status:"fail",blocking:[{id:"terra:1",paths:["src/b.txt"]}]}]}' > .agent/1/reviews.json)
+(cd "$repo" && printf 'b2\n' > src/b.txt && git add src/b.txt && git commit -q -m "r2 fix")
+r2_head="$(git -C "$repo" rev-parse HEAD)"
+(cd "$repo" && bash .agents/pipeline/scripts/review-package.sh 1 "$r2_head" >/dev/null 2>&1)
+assert_contains "review-package round 2 uses fix-verify mode" "$(cat "$repo/.agent/1/review-package.md")" "**Mode:** fix-verify"
+assert_contains "review-package round 2 lists prior blocking finding" "$(cat "$repo/.agent/1/review-package.md")" "terra:1"
+assert_contains "review-package round 2 delta diff includes b.txt" "$(cat "$repo/.agent/1/review.diff")" "src/b.txt"
+if grep -q "src/a.txt" "$repo/.agent/1/review.diff"; then
+  fail=$((fail + 1)); echo "FAIL: review-package round 2 delta diff should exclude untouched a.txt"
+else
+  pass=$((pass + 1)); echo "ok: review-package round 2 delta diff excludes untouched a.txt"
+fi
+# --full override still produces full package
+(cd "$repo" && bash .agents/pipeline/scripts/review-package.sh 1 "$r2_head" --full >/dev/null 2>&1)
+assert_contains "review-package --full forces full mode" "$(cat "$repo/.agent/1/review-package.md")" "**Mode:** full"
+
+# render-agents renders stage-worker and allows implementer to spawn it
+repo="$(new_repo stage-worker-render)"
+(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+assert_eq "render-agents creates stage-worker.md" "$( [ -f "$repo/.opencode/agents/stage-worker.md" ] && echo yes || echo no )" "yes"
+assert_contains "implementer allows stage-worker subagent" "$(cat "$repo/.opencode/agents/implementer.md")" 'resource: "stage-worker"'
+assert_contains "stage-worker denies nested subagents" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'action: subagent'
+
+# evidence.sh stays quiet on pass and tails on fail
+repo="$(new_repo evidence-quiet)"
+out_pass="$(cd "$repo" && bash .agents/pipeline/scripts/evidence.sh 1 quiet-ok -- bash -c 'echo SECRET_VERBOSE_LINE' 2>&1)"
+assert_contains "evidence.sh prints PASS summary" "$out_pass" "evidence: PASS quiet-ok"
+if printf '%s' "$out_pass" | grep -q "SECRET_VERBOSE_LINE"; then
+  fail=$((fail + 1)); echo "FAIL: evidence.sh should not echo full stdout on pass"
+else
+  pass=$((pass + 1)); echo "ok: evidence.sh suppresses verbose stdout on pass"
+fi
+out_fail="$(cd "$repo" && bash .agents/pipeline/scripts/evidence.sh 1 quiet-fail -- bash -c 'echo BOOM_LINE; exit 3' 2>&1 || true)"
+assert_contains "evidence.sh prints FAIL summary" "$out_fail" "evidence: FAIL quiet-fail"
+assert_contains "evidence.sh tails log on failure" "$out_fail" "BOOM_LINE"
+
 # ---------- pipeline repo static checks ----------
 bash "$pipeline/scripts/lint-skills.sh" "$pipeline" >/dev/null 2>&1; code=$?
 assert_eq "lint-skills passes on pipeline repo" "$code" 0
