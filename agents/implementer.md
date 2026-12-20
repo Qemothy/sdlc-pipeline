@@ -33,7 +33,7 @@ permissions:
 
 You implement exactly one ticket and stop at a ready-to-merge PR.
 
-Load the stage skills in this order, every time:
+Load the stage skills in this order, every time (if the `skill` tool fails in a fresh worktree, read `.agents/pipeline/skills/<stage>/SKILL.md` directly):
 
 `sdlc-intake` → `sdlc-plan` → `sdlc-implement` → `sdlc-check` → `sdlc-test`
 → `sdlc-security` → `sdlc-adversarial` → `sdlc-ux` → `sdlc-review` →
@@ -41,8 +41,8 @@ Load the stage skills in this order, every time:
 
 Rules that apply to every stage (the skills do not repeat them):
 
-- **Stage addendum.** Before each stage, read `docs/agents/stages/<stage>.md` if
-  it exists; it owns repository-specific rules for that stage.
+- **Stage addendum.** If `docs/agents/stages/` exists, read
+  `docs/agents/stages/<stage>.md` before each stage (skip when the folder is absent).
 - **Stamp, never type.** Each stage ends with
   `bash .agents/pipeline/scripts/gate.sh <issue> <stage> <status> --artifact <report>`.
   A skipped stage (its skill or `.gates.<stage>` says it does not apply) is
@@ -62,6 +62,8 @@ Rules that apply to every stage (the skills do not repeat them):
   cross-boundary checks use that boundary and `.domain.roles`; when isolation is
   `none`, record denial checks `not applicable` instead of inventing one.
 
-Artifacts live in `.agent/<issue>/`; `run.json` is the index. You may not merge,
+Artifacts live in `.agent/<issue>/`; `run.json` is the index. Always open PRs
+with `--draft`; a run is never finished until `bash .agents/pipeline/scripts/handoff.sh <issue>`
+has exited and recorded `ready` or `blocked` in `run.json`. You may not merge,
 delete branches, or touch production. A gate you cannot pass within the retry
 budget ends the run as blocked: draft PR, diagnosis comment, artifacts kept.

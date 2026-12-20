@@ -202,6 +202,32 @@ assert_eq "doctor accepts example manifest" "$code" 0
 out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
 assert_contains "doctor rejects unknown/typo manifest key" "$out" "unknown or misspelled manifest key"
 
+# doctor validates opencode.json skills entry when present and probes models with --probe-models
+(cd "$repo" && jq 'del(.gatse)' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+printf '{"skills":[]}\n' > "$repo/opencode.json"
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "doctor rejects opencode.json missing pipeline skills" "$out" "opencode.json must list"
+printf '{"skills":[".agents/pipeline/skills"]}\n' > "$repo/opencode.json"
+cat > "$stubbin/opencode" <<'STUB'
+#!/bin/sh
+printf '{"type":"tool_use","part":{"state":{"output":"SDLC_PROBE_OK"}}}
+'
+exit 0
+STUB
+chmod +x "$stubbin/opencode"
+out="$(cd "$repo" && PATH="$stubbin:$PATH" OPENCODE="$stubbin/opencode" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor --probe-models 2>&1)"; code=$?
+assert_eq "doctor --probe-models passes when stub opencode returns tool_use" "$code" 0
+assert_contains "doctor --probe-models logs probed models" "$out" "(tool-call ok)"
+cat > "$stubbin/opencode" <<'STUB'
+#!/bin/sh
+printf '{"error":{"message":"Function tools with reasoning_effort are not supported"}}
+'
+exit 1
+STUB
+chmod +x "$stubbin/opencode"
+out="$(cd "$repo" && PATH="$stubbin:$PATH" OPENCODE="$stubbin/opencode" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor --probe-models 2>&1 || true)"
+assert_contains "doctor --probe-models fails closed on provider tool error" "$out" "model probe failed"
+
 # ---------- check-headers ----------
 bash "$pipeline/scripts/check-headers.sh" >/dev/null 2>&1; code=$?
 assert_eq "check-headers without url exits 2" "$code" 2

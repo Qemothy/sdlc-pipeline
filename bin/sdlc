@@ -23,7 +23,7 @@ usage() {
   cat <<'EOF'
 Usage:
   sdlc version
-  sdlc doctor
+  sdlc doctor [--probe-models]
   sdlc config get <jq-path> [default]
   sdlc config resolve
   sdlc config explain <jq-path>
@@ -459,7 +459,61 @@ doctor_command_entry() {
   return 0
 }
 
+doctor_probe_models() {
+  local resolved_json="$1"
+  local opencode_bin
+  if [ -n "${OPENCODE:-}" ] && [ -x "${OPENCODE}" ]; then
+    opencode_bin="$OPENCODE"
+  else
+    opencode_bin="$(command -v opencode || echo "$HOME/.opencode/bin/opencode")"
+  fi
+  if [ ! -x "$opencode_bin" ]; then
+    echo "doctor: --probe-models requires opencode binary on PATH" >&2
+    return 1
+  fi
+  local models m failed=0
+  models="$(printf '%s' "$resolved_json" | jq -r '
+    [
+      .models.orchestrator,
+      .models.planner,
+      .models.implementer,
+      (.models.reviewerList[]?.model)
+    ] | map(select(type == "string" and length > 0)) | unique | .[]
+  ')"
+  while IFS= read -r m; do
+    [ -n "$m" ] || continue
+    local out_file err_file code
+    out_file="$(mktemp)"
+    err_file="$(mktemp)"
+    set +e
+    timeout 45 "$opencode_bin" run --model "$m" --auto --format json       "Use the shell tool to run: echo SDLC_PROBE_OK. Then reply OK."       >"$out_file" 2>"$err_file" </dev/null
+    code=$?
+    set -e
+    if [ "$code" -eq 0 ] && grep -q '"type":"tool_use"' "$out_file" && grep -q 'SDLC_PROBE_OK' "$out_file"; then
+      echo "model: $m (tool-call ok)"
+    else
+      local detail
+      detail="$(grep -m1 '"error"' "$out_file" 2>/dev/null || tr '
+' ' ' < "$err_file" | head -c 300)"
+      [ -n "$detail" ] || detail="$(tail -n 3 "$out_file" | tr '
+' ' ' | head -c 300)"
+      echo "doctor: model probe failed for '$m' (exit $code): $detail" >&2
+      failed=1
+    fi
+    rm -f "$out_file" "$err_file"
+  done <<< "$models"
+  return "$failed"
+}
+
 doctor() {
+  local probe_models="${SDLC_DOCTOR_PROBE_MODELS:-0}"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --probe-models) probe_models=1 ;;
+      *) die "doctor: unexpected argument '$1'" ;;
+    esac
+    shift
+  done
   require_jq
   command -v git >/dev/null 2>&1 || die "git is required"
   [ -f "$manifest" ] || die "missing .agents/sdlc.json"
@@ -702,12 +756,29 @@ doctor() {
     done < <(find "$root/.agents/checks" -maxdepth 1 -type f 2>/dev/null | sort)
   fi
 
+  if [ -f "$root/.gitignore" ] && ! git -C "$root" check-ignore -q .agent/ 2>/dev/null; then
+    echo "doctor: warn: .agent/ is not gitignored (add .agent/ to .gitignore so pipeline state stays out of git status)" >&2
+  fi
+
+  if [ -f "$root/opencode.json" ]; then
+    if ! jq -e '(.skills | type) == "array" and (.skills | index(".agents/pipeline/skills") != null)' "$root/opencode.json" >/dev/null 2>&1; then
+      echo "doctor: opencode.json must list ".agents/pipeline/skills" in .skills" >&2
+      failed=1
+    fi
+  fi
+
   if ! check_adapters; then
     failed=1
   fi
 
   if ! render_agents --check; then
     failed=1
+  fi
+
+  if [ "$probe_models" = "1" ] && [ "$failed" -eq 0 ]; then
+    if ! doctor_probe_models "$resolved"; then
+      failed=1
+    fi
   fi
 
   if [ "$failed" -ne 0 ]; then
@@ -918,7 +989,7 @@ case "$cmd" in
     render_agents "$@"
     ;;
   doctor)
-    doctor
+    doctor "$@"
     ;;
   init)
     cmd_init "$@"
