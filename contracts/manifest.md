@@ -95,15 +95,18 @@ one). Fields below are the reference; `sdlc doctor` rejects unknown keys.
   `performance` budget (a `doc` path plus numeric metrics). Path classes live
   in resolved `paths.*` (packs + manifest override).
 - `agents.extraSkills` — repository skill names rendered as extra allowed skill
-  entries in the implementer/orchestrator/planner agents (reviewers stay
-  skill-free).
+  entries in the rendered agents (reviewers stay skill-free).
 - `audits` — modular list of parallel read-only audit stages (`{id, skill?, instructions?, enabled?, blocking?, mandatory?, description?}`), each run as an independent `stage-worker` subagent. Defaults to four built-in audits (`security`, `adversarial`, `ux`, `code-simplification`). Overriding `audits` in `.agents/sdlc.json` replaces the list, so any built-in audit (including `security`) can be removed, disabled (`enabled: false`), or switched to advisory (`blocking: false`), and new audits can be added by defining an entry plus either a `skill` name or a repo-relative Markdown `instructions` file. `id` must match `^[a-z0-9][a-z0-9-]*$` and must not collide with the 9 core non-audit stages (`intake`, `plan`, `implement`, `check`, `test`, `review`, `preview`, `smoke`, `pr`). `blocking` defaults to `true` (`pass` or reasoned `skip` required at handoff; `false` is advisory and allows `fail` at handoff). `mandatory` defaults to `false` (`true` forbids `skip`).
-- `models` — per-role OpenCode model IDs. `stageWorker` optionally sets the
-  `stage-worker` subagent model (defaults to `implementer`). `arbiter`
-  optionally sets the `review-arbiter` subagent model; when unset it prefers
-  `planner`, then `orchestrator`, if that model differs from the implementer and
-  every reviewer, and otherwise falls back to the first configured reviewer
-  model (which shares that reviewer's family). An explicit `models.arbiter` must
+- `models` — per-role OpenCode model IDs (`sdlcAgent`, `batchDependencyResolver`,
+  `implementationPlanner`, `implementer`, `stageWorker`, `arbiter`, `reviewers`).
+  `implementationPlanner` optionally sets the `implementation-planner` subagent
+  model (`sdlc-intake` + `sdlc-plan`, defaults to `implementer`). `stageWorker`
+  optionally sets the `stage-worker` subagent model (audits and delivery,
+  defaults to `implementer`). `arbiter` optionally sets the `review-arbiter`
+  subagent model; when unset it prefers `batchDependencyResolver`, then
+  `sdlcAgent`, if that model differs from the implementer and every reviewer,
+  and otherwise falls back to the first configured reviewer model (which shares
+  that reviewer's family). An explicit `models.arbiter` must
   differ from the implementer and every reviewer. `reviewers` is a list of
   `{name, model}` entries or a legacy object map; `minReviewers` defaults to 2.
   A reviewer entry may set `family` (the model's vendor, e.g. `openai`,

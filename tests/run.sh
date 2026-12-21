@@ -947,8 +947,8 @@ assert_eq "render-agents creates review-arbiter.md" "$( [ -f "$repo/.opencode/ag
 assert_contains "review-arbiter falls back to first reviewer model" "$(cat "$repo/.opencode/agents/review-arbiter.md")" "model: $first_reviewer_model"
 assert_contains "implementer allows review-arbiter subagent" "$(cat "$repo/.opencode/agents/implementer.md")" 'resource: "review-arbiter"'
 assert_contains "review-arbiter denies nested subagents" "$(cat "$repo/.opencode/agents/review-arbiter.md")" 'action: subagent'
-(cd "$repo" && jq '.models.planner = "openrouter/test/planner-only"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
-assert_contains "review-arbiter prefers an independent planner model" "$(cat "$repo/.opencode/agents/review-arbiter.md")" "model: openrouter/test/planner-only"
+(cd "$repo" && jq '.models.batchDependencyResolver = "openrouter/test/resolver-only"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+assert_contains "review-arbiter prefers an independent batchDependencyResolver model" "$(cat "$repo/.opencode/agents/review-arbiter.md")" "model: openrouter/test/resolver-only"
 (cd "$repo" && jq '.models.arbiter = "openrouter/test/arbiter"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
 assert_contains "review-arbiter uses configured models.arbiter" "$(cat "$repo/.opencode/agents/review-arbiter.md")" "model: openrouter/test/arbiter"
 impl_model="$(jq -r '.models.implementer' "$repo/.agents/sdlc.json")"
@@ -988,10 +988,16 @@ chmod +x "$repo/.agents/checks/envcheck"
 (cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc check run --stage full --base HEAD --head HEAD --only envcheck >/dev/null 2>&1); code=$?
 assert_eq "sdlc check run sources .runtime/env.sh" "$code" 0
 
-# orchestrator subagent permission + baseline.sh (orchestrator & standalone) + launch-ticket.sh
+# sdlc-agent visibility, subagent permissions, and dedicated implementation-planner + baseline.sh
 repo="$(new_repo orch-baseline)"
-(cd "$repo" && jq '.commands.unit = "true"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
-assert_contains "orchestrator allows implementer subagent" "$(cat "$repo/.opencode/agents/orchestrator.md")" 'resource: "implementer"'
+(cd "$repo" && jq '.commands.unit = "true" | .models.implementationPlanner = "openrouter/test/plan-strong"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+assert_contains "sdlc-agent is primary mode" "$(cat "$repo/.opencode/agents/sdlc-agent.md")" 'mode: primary'
+assert_contains "sdlc-agent allows implementer subagent" "$(cat "$repo/.opencode/agents/sdlc-agent.md")" 'resource: "implementer"'
+assert_contains "sdlc-agent allows batch-dependency-resolver subagent" "$(cat "$repo/.opencode/agents/sdlc-agent.md")" 'resource: "batch-dependency-resolver"'
+assert_contains "implementer is hidden subagent mode" "$(cat "$repo/.opencode/agents/implementer.md")" 'mode: subagent'
+assert_contains "implementer allows implementation-planner subagent" "$(cat "$repo/.opencode/agents/implementer.md")" 'resource: "implementation-planner"'
+assert_contains "implementation-planner uses models.implementationPlanner" "$(cat "$repo/.opencode/agents/implementation-planner.md")" 'model: openrouter/test/plan-strong'
+assert_contains "batch-dependency-resolver is subagent mode" "$(cat "$repo/.opencode/agents/batch-dependency-resolver.md")" 'mode: subagent'
 out="$(cd "$repo" && bash .agents/pipeline/scripts/baseline.sh 2>&1)"; code=$?
 assert_eq "baseline.sh without issue exits 0 on green unit command" "$code" 0
 assert_eq "baseline.sh without issue writes .agent/baseline.json" "$(jq -r '.green' "$repo/.agent/baseline.json")" "true"

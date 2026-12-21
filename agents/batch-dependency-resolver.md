@@ -1,5 +1,5 @@
 ---
-description: Reads a named batch of tickets and produces the dependency graph artifact for the orchestrator.
+description: Reads a named batch of tickets and produces the dependency graph artifact for sdlc-agent.
 mode: subagent
 model: {{MODEL}}
 steps: 120

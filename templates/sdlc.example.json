@@ -74,8 +74,9 @@
     "extraSkills": []
   },
   "models": {
-    "orchestrator": "openrouter/qwen/qwen4-35b-a3b",
-    "planner": "openrouter/qwen/qwen4-35b-a3b",
+    "sdlcAgent": "openrouter/qwen/qwen4-35b-a3b",
+    "batchDependencyResolver": "openrouter/qwen/qwen4-35b-a3b",
+    "implementationPlanner": "openrouter/deepseek/deepseek-v4.1-flash-1214",
     "implementer": "openrouter/deepseek/deepseek-v4.1-flash-1214",
     "minReviewers": 2,
     "reviewers": [

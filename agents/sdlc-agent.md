@@ -16,7 +16,7 @@ permissions:
     resource: "*"
     effect: deny
   - action: subagent
-    resource: "planner"
+    resource: "batch-dependency-resolver"
     effect: allow
   - action: subagent
     resource: "implementer"

@@ -16,7 +16,7 @@ stacks on its single parent once the parent verifies ready.
 
 ## Plan
 
-One ticket: go to **Baseline**. Several: launch the `planner` subagent with the
+One ticket: go to **Baseline**. Several: launch the `batch-dependency-resolver` subagent with the
 ids; it writes `.agent/batch-plan.json`. Then:
 
 ```sh

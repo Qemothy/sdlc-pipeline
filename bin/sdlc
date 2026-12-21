@@ -126,7 +126,7 @@ resolve_config() {
            (.models.arbiter // "") as $explicit
            | if $explicit != "" then $explicit
              else
-               (([.models.planner, .models.orchestrator]
+               (([.models.batchDependencyResolver, .models.sdlcAgent]
                  | map(select(type == "string" and length > 0))
                  | map(select(. as $m | $m != $implementer_model and ($reviewer_models | index($m) == null)))
                  | .[0])
@@ -401,8 +401,9 @@ render_agents() {
     fi
     local model
     model="$(resolve_config | jq -r --arg role "$role" '
-      if $role == "orchestrator" then .models.orchestrator // ""
-      elif $role == "planner" then (.models.planner // .models.orchestrator // "")
+      if $role == "sdlc-agent" then .models.sdlcAgent // ""
+      elif $role == "batch-dependency-resolver" then (.models.batchDependencyResolver // .models.sdlcAgent // "")
+      elif $role == "implementation-planner" then (.models.implementationPlanner // .models.implementer // "")
       elif $role == "implementer" then .models.implementer // ""
       elif $role == "stage-worker" then (.models.stageWorker // .models.implementer // "")
       elif $role == "review-arbiter" then (.models.arbiterModel // .models.arbiter // (.models.reviewerList[0].model // ""))
@@ -569,8 +570,9 @@ doctor_probe_models() {
   local models m failed=0
   models="$(printf '%s' "$resolved_json" | jq -r '
     [
-      .models.orchestrator,
-      .models.planner,
+      .models.sdlcAgent,
+      .models.batchDependencyResolver,
+      .models.implementationPlanner,
       .models.implementer,
       .models.stageWorker,
       .models.arbiterModel,
@@ -628,7 +630,7 @@ doctor() {
       (if (allowed(.environment.dev; ["mode"])) then empty else "environment.dev" end),
       (if (allowed(.environment.preview; ["mode","availableAt","teardownOnFinish"])) then empty else "environment.preview" end),
       (if (allowed(.quality; ["allowlistFile","coverageScript","protectedFiles","agentProtectedPaths","performance","strictTypeScript","semgrepConfig","allowedSuppressions"])) then empty else "quality" end),
-      (if (allowed(.models; ["orchestrator","planner","implementer","stageWorker","arbiter","reviewers","minReviewers"])) then empty else "models" end),
+      (if (allowed(.models; ["sdlcAgent","batchDependencyResolver","implementationPlanner","implementer","stageWorker","arbiter","reviewers","minReviewers"])) then empty else "models" end),
       (if (allowed(.stack; ["packs"])) then empty else "stack" end),
       (if (allowed(.domain; ["isolation","roles"])) then empty else "domain" end),
       (if (allowed(.governance; ["ruleEdits","rulesLabel"])) then empty else "governance" end),
@@ -690,7 +692,7 @@ doctor() {
     and (.commands | type == "object")
     and (.gates | type == "object")
     and (.models | type == "object")
-    and ((.models.orchestrator // "") | length > 0)
+    and ((.models.sdlcAgent // "") | length > 0)
     and ((.models.implementer // "") | length > 0)
   ' "$manifest" >/dev/null 2>&1; then
     echo "doctor: manifest missing required fields (version=1, profile, docs, commands, gates, models)" >&2
@@ -1119,8 +1121,9 @@ cmd_init() {
   base="$(jq '
     .docs = (.docs // {agents:"docs/agents",specs:["docs"],glossary:"CONTEXT.md",adrs:"docs/adr"})
     | .models = ((.models // {}) + {
-        orchestrator: (.models.orchestrator // "orchestrator-a/model-a"),
-        planner: (.models.planner // "orchestrator-a/model-a"),
+        sdlcAgent: (.models.sdlcAgent // "orchestrator-a/model-a"),
+        batchDependencyResolver: (.models.batchDependencyResolver // "orchestrator-a/model-a"),
+        implementationPlanner: (.models.implementationPlanner // "implementer-b/model-b"),
         implementer: (.models.implementer // "implementer-b/model-b"),
         reviewers: (.models.reviewers // [
           {name:"reviewer-a", model:"reviewer-c/model-c"},
