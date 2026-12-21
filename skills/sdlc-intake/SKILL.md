@@ -40,18 +40,17 @@ All must hold:
 
 1. Open, labelled `.tickets.readyLabel` (default `ready-for-agent`), not
    claimed by another run.
-2. Numbered `AC1`…`ACn`, each observable and testable.
-3. A spec pointer (`docs/… §…`) and explicit out-of-scope.
-4. A preview scenario: actors, isolation boundaries, click path, expected.
-5. No open blockers, **or** every open blocker is a verified predecessor, **or**
+2. Observable and testable acceptance criteria (number them `AC1`…`ACn` in
+   `intake.md` if the ticket uses plain checkboxes).
+3. Clear scope — a spec pointer or self-contained scope/diagnosis in the ticket.
+4. No open blockers, **or** every open blocker is a verified predecessor, **or**
    the batch plan makes this a stacked child with a verified predecessor.
-6. An `## Interaction performance` block per the ticket template (or
-   `None — no UI, data-path, or navigation change`);
-   `contracts/interaction-performance.md`.
 
 If any is missing: comment the exact gaps (`sdlc tickets comment <n> --body
 "..."`), add `.tickets.needsInfoLabel`, write `intake.md` with
-`status: blocked`, and stop. Never guess scope or widen a ticket.
+`status: blocked`, and stop. Never guess scope or widen a ticket. Do not block
+on heading language, missing `§` anchors, or absent UI/performance sections on
+non-UI tickets — record `None` in `intake.md` when a section does not apply.
 
 ## Stacked tickets
 

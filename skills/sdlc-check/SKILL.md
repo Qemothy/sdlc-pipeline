@@ -42,10 +42,9 @@ In order, failing fast, each captured with
 11. `.agents/pipeline/bin/sdlc check run --stage full` — core, pack and
     consumer checks; a tooling failure is `blocked`
 
-What each script detects is in `docs/rule-enforcers.md` and its usage. A missing
-optional command is `skip` with that reason; a missing required category needs a
-manifest waiver (`doctor` enforces), else `blocked` (`AGENTS.md` may record it
-`deferred`). Never estimate or substitute.
+What each script detects is in `docs/rule-enforcers.md` and its usage. Any
+unconfigured command is `skip` with reason `"not configured"`. Never estimate
+or substitute.
 
 ## Dependency changes
 

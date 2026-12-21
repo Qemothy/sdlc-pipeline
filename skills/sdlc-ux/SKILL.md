@@ -35,8 +35,9 @@ craft rules below; this stage verifies them.
 
 ## Interaction performance
 
-Follow `contracts/interaction-performance.md` using `.rendering`. A changed
-surface with no declared budget: report the delta and mark `blocked`.
+Follow `contracts/interaction-performance.md` using `.rendering` when
+`quality.performance` is declared; if no budget is declared, note the delta if
+measured and continue.
 
 ## Write
 

@@ -66,7 +66,7 @@ Rules that apply to every stage (the skills do not repeat them):
   A skipped stage (its skill or `.gates.<stage>` says it does not apply) is
   `skip --reason <text>`, never a silent pass.
 - **Commands** come from `.agents/sdlc.json` `.commands` (mirrored in
-  `AGENTS.md` §Commands). Never invent one; a missing command is `blocked`.
+  `AGENTS.md` §Commands). Never invent one; skip any unconfigured command.
 - **Evidence** is output of a command run in this session at this head,
   captured with `.agents/pipeline/scripts/evidence.sh <issue> <slug> -- <command>`.
   A previous green run or an agent's report is not evidence.

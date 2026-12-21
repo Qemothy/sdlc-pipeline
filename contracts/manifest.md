@@ -54,13 +54,13 @@ one). Fields below are the reference; `sdlc doctor` rejects unknown keys.
 - `tools` — probe commands keyed by tool name; `doctor` runs every probe named
   by a command `needs` and fails clearly when the tool is missing.
 - `gates` — core mandatory stages are enforced (intake, plan, implement, check,
-  test, review, PR/handoff); `preview` and `smoke` are optional (a skip needs a
-  reason, and a preview skip is only for docs-only changes or profiles/tiers
+  test, review, PR/handoff); `preview` and `smoke` are optional and may record a
+  reasoned `skip` (for example docs-only, backend-only, no UI, or a profile/tier
   without previews). `ux` and `adversarial` are backward-compatible aliases that
   disable the matching default audit id when `false`; `e2e` and `coverage` toggle
   the test/check paths; `reviewRounds` is the max review-round budget (default
-  5). Audits themselves are configured in `.audits`; `security` is mandatory in
-  the defaults, not hardcoded through `gates`.
+  5). Audits themselves are configured in `.audits`; no built-in audit is
+  mandatory by default (an audit can opt in with `mandatory: true`).
 - `governance.ruleEdits` — `forbid` (default: the floor scan fails any edit to
   protected files or agent-protected paths) or `flag-for-human` (the floor
   reports `rule-edit-for-review` without failing; handoff labels the PR
@@ -84,7 +84,7 @@ one). Fields below are the reference; `sdlc doctor` rejects unknown keys.
 - `agents.extraSkills` — repository skill names rendered as extra allowed skill
   entries in the implementer/orchestrator/planner agents (reviewers stay
   skill-free).
-- `audits` — modular list of parallel read-only audit stages (`{id, skill?, instructions?, enabled?, blocking?, mandatory?, description?}`), each run as an independent `stage-worker` subagent. Defaults to four built-in audits (`security`, `adversarial`, `ux`, `code-simplification`). Overriding `audits` in `.agents/sdlc.json` replaces the list, so any built-in audit (including `security`) can be removed, disabled (`enabled: false`), or switched to advisory (`blocking: false`), and new audits can be added by defining an entry plus either a `skill` name or a repo-relative Markdown `instructions` file. `id` must match `^[a-z0-9][a-z0-9-]*$` and must not collide with the 9 core non-audit stages (`intake`, `plan`, `implement`, `check`, `test`, `review`, `preview`, `smoke`, `pr`). `blocking` defaults to `true` (`pass` or reasoned `skip` required at handoff; `false` is advisory and allows `fail` at handoff). `mandatory` defaults to `false` (`true` forbids `skip`, as used by default for `security`).
+- `audits` — modular list of parallel read-only audit stages (`{id, skill?, instructions?, enabled?, blocking?, mandatory?, description?}`), each run as an independent `stage-worker` subagent. Defaults to four built-in audits (`security`, `adversarial`, `ux`, `code-simplification`). Overriding `audits` in `.agents/sdlc.json` replaces the list, so any built-in audit (including `security`) can be removed, disabled (`enabled: false`), or switched to advisory (`blocking: false`), and new audits can be added by defining an entry plus either a `skill` name or a repo-relative Markdown `instructions` file. `id` must match `^[a-z0-9][a-z0-9-]*$` and must not collide with the 9 core non-audit stages (`intake`, `plan`, `implement`, `check`, `test`, `review`, `preview`, `smoke`, `pr`). `blocking` defaults to `true` (`pass` or reasoned `skip` required at handoff; `false` is advisory and allows `fail` at handoff). `mandatory` defaults to `false` (`true` forbids `skip`).
 - `models` — per-role OpenCode model IDs. `stageWorker` optionally sets the
   `stage-worker` subagent model (defaults to `implementer`). `arbiter`
   optionally sets the `review-arbiter` subagent model; when unset it prefers
@@ -98,10 +98,12 @@ one). Fields below are the reference; `sdlc doctor` rejects unknown keys.
   name (the part after the provider prefix, e.g. `gpt-*` → openai, `claude*` →
   anthropic, `gemini*` → google, `glm*` → zhipu). Provider (the `github-copilot/`,
   `azure/` or `openrouter/` prefix) is not a family: the same family can be served
-  by several providers. Doctor enforces presence, distinct reviewer models,
-  distinct reviewer families, that no reviewer shares the implementer model or
-  family, and that a configured arbiter is independent of the implementer and
-  reviewers by model. `sdlc render-agents` writes
+  by several providers. All configured families are dispatched, and
+  `verify-reviews.sh` requires at least `minReviewers` valid family reports at
+  the reviewed head (missing families are reported). Doctor enforces presence,
+  distinct reviewer models, distinct reviewer families, that no reviewer shares
+  the implementer model or family, and that a configured arbiter is independent
+  of the implementer and reviewers by model. `sdlc render-agents` writes
   `.opencode/agents/*.md` from pipeline templates and these values.
 
 Credentials never belong in this file.

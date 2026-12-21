@@ -57,14 +57,17 @@ Wait for all families; do not aggregate, fix or stamp while one runs. A
 reviewer that ends without a report or hits its step cap is **stalled**:
 interrupt it (`opencode api POST /api/session/<id>/interrupt`), record
 `stalled`, re-dispatch that family alone with `review-round.sh start <issue>
-<head> --retry <family>`. Two stalls for one family: record the gap and put the
-round to the human. A stall is never a silent pass.
+<head> --retry <family>`. Two stalls for one family: record the gap in
+`review.md`; the round may continue only when the remaining reports meet
+`.models.minReviewers`, otherwise put it to the human. A stall is never a
+silent pass.
 
 ## Triage (arbiter)
 
-Once every configured family report exists — still on the frozen head, before
-editing any code — dispatch `review-arbiter` once to filter noise from real
-defects and verify blocking repros:
+Once the required reviewer family reports exist (at least `.models.minReviewers`
+valid reports; all configured families were dispatched) — still on the frozen
+head, before editing any code — dispatch `review-arbiter` once to filter noise
+from real defects and verify blocking repros:
 
 ```text
 Ticket #<issue>. Round: <round>. Mode: <full | fix-verify>. Base: <base sha>. Head: <head sha>.
@@ -105,10 +108,11 @@ bash .agents/pipeline/scripts/gate.sh <issue> review pass \
 ```
 
 `gate.sh` runs `verify-reviews.sh` and closes the round. Reviewers are advisory
-signal and cannot veto on rejected noise: `verify-reviews.sh` requires every
-configured family's report for the round and head, and accepts `pass` when
-`reports/review-triage.md` certifies the same round and head with
-`**Verdict:** pass` and an empty `## Action list (FIX)` (logging any overridden
-reviewer `fail` so it stays visible in `## Review disagreements`). Without a
-triage report, every family report must say `**Status:** pass`. Only a
-non-source delta may follow the reviewed head.
+signal and cannot veto on rejected noise: `verify-reviews.sh` requires at least
+`.models.minReviewers` valid configured-family reports for the round and head
+(all configured families are dispatched; missing families are reported), and
+accepts `pass` when `reports/review-triage.md` certifies the same round and head
+with `**Verdict:** pass` and an empty `## Action list (FIX)` (logging any
+overridden reviewer `fail` so it stays visible in `## Review disagreements`).
+Without a triage report, every submitted family report must say
+`**Status:** pass`. Only a non-source delta may follow the reviewed head.

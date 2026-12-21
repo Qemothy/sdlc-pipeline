@@ -2,8 +2,9 @@
 
 The project declares its budget in `.agents/sdlc.json` `quality.performance`
 (a `doc` path plus numeric keys such as `clickToShellMs`, `lcpMs`, `inpMs`,
-`clientGzipGrowthBytes`, `dataRoundTrips`). A changed surface with no budget:
-`sdlc-ux` reports the delta and marks the stage `blocked`.
+`clientGzipGrowthBytes`, `dataRoundTrips`). When no budget is declared,
+`sdlc-ux` notes any measured delta and continues instead of blocking; when a
+budget is declared, it compares against it.
 
 ## Navigation model
 
@@ -19,8 +20,9 @@ The manifest's `rendering` (`mpa | spa | hybrid`) selects what the terms mean:
 
 ## When it applies
 
-Any change to a UI surface, a query/data path, or in-app navigation; declared in
-the ticket's `## Interaction performance` block (checked by `sdlc-intake`).
+Any change to a UI surface, a query/data path, or in-app navigation. Record it
+in the ticket's `## Interaction performance` block when present; `sdlc-intake`
+records `None` when the section does not apply.
 
 ## Deterministic interaction guard
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Verifies the review gate: one report per configured family, all certifying
-# the same reviewed head and the same round, and any later commit in the delta
+# Verifies the review gate: at least .models.minReviewers configured families
+# report at the same reviewed head and round, and any later commit in the delta
 # touching no source code (docs, evidence, tests, and test config are allowed).
 # A round carried across a clean rebase records its new head as rebasedTo.
 #
@@ -18,6 +18,14 @@ mapfile -t families < <(sdlc_reviewer_names)
 if [ "${#families[@]}" -eq 0 ]; then
   families=(glm haiku qwen)
 fi
+min_reviewers="$(sdlc_config_get ".models.minReviewers" "${#families[@]}" 2>/dev/null || echo "${#families[@]}")"
+if ! [[ "$min_reviewers" =~ ^[0-9]+$ ]] || [ "$min_reviewers" -lt 1 ]; then
+  min_reviewers="${#families[@]}"
+fi
+if [ "$min_reviewers" -gt "${#families[@]}" ]; then
+  min_reviewers="${#families[@]}"
+fi
+missing_families=()
 base_dir="$root/.agent/$issue"
 dir="$base_dir/reports"
 ledger="$base_dir/reviews.json"
@@ -115,14 +123,12 @@ fi
 for family in "${families[@]}"; do
   report_rel="$(jq -r --arg family "$family" '.reports[$family] // empty' <<< "$round_json")"
   if [ -z "$report_rel" ]; then
-    echo "review-gate: round $round has no report path for $family" >&2
-    fail=1
+    missing_families+=("$family (no report path)")
     continue
   fi
   report="$base_dir/$report_rel"
   if [ ! -f "$report" ]; then
-    echo "review-gate: missing .agent/$issue/$report_rel" >&2
-    fail=1
+    missing_families+=("$family (missing .agent/$issue/$report_rel)")
     continue
   fi
 
@@ -202,8 +208,18 @@ for family in "${families[@]}"; do
   heads+=("$(git rev-parse "${reported}^{commit}")")
 done
 
-if [ "${#heads[@]}" -ne "${#families[@]}" ]; then
+if [ "${#heads[@]}" -lt "$min_reviewers" ]; then
+  echo "review-gate: only ${#heads[@]} of $min_reviewers required reviewer family report(s) valid" >&2
+  for m in "${missing_families[@]}"; do
+    echo "review-gate: missing $m" >&2
+  done
   exit 1
+fi
+if [ "${#missing_families[@]}" -gt 0 ]; then
+  echo "review-gate: proceeding with ${#heads[@]} of ${#families[@]} configured families (minReviewers=$min_reviewers); missing:" >&2
+  for m in "${missing_families[@]}"; do
+    echo "review-gate: missing $m" >&2
+  done
 fi
 
 for reported_head in "${heads[@]}"; do

@@ -1,7 +1,6 @@
 # Ticket template
 
-The shape of an implementation ticket. Work-item authoring skills write this;
-`sdlc-intake` refuses anything else.
+Recommended shape of an implementation ticket.
 
 ```markdown
 ## Title
@@ -57,7 +56,6 @@ navigation; otherwise write "None — no UI, data-path, or navigation change".>
 - Acceptance criteria describe behaviour a human can observe on the preview.
   "Refactor X" is not an AC.
 - The ticket owns *what*; the spec owns *how the system behaves*. If the ticket
-  needs a new decision, it is not ready — a human resolves it first.
-- A ticket that cannot fit one run is split; `sdlc-plan` enforces a 6-slice cap.
-- UI, data-path, and in-app-navigation tickets must fill `## Interaction
-  performance`; leaving it silent is a Definition of Ready failure.
+  needs a new product decision, it is not ready — a human resolves it first;
+  technical choices can be resolved during planning with a recorded `Ruling:`.
+- A ticket that cannot fit one run is split into smaller tickets.

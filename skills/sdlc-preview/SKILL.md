@@ -12,8 +12,10 @@ local deploy.
 
 ## Wait
 
-Read `.environment.tier`. For `none` (library/cli profiles) stamp `preview`
-`skip` with the profile/tier reason. For `leased`, acquire the lease first
+Read `.environment.tier`. Stamp `preview` `skip` with a reason when
+`.environment.tier == "none"` (library/cli profiles) or when the diff touches
+no user-visible UI or HTTP routes (e.g. backend/CLI/compiler/docs-only change).
+For `leased`, acquire the lease first
 (`.agents/pipeline/bin/sdlc environment lease <pr>`); `finish-ticket.sh` and
 `abort-run.sh` release/teardown via the adapter.
 
@@ -33,9 +35,10 @@ change; …` without a URL: stamp `skip` with that reason.
 
 1. `GET <url>/` returns 200 and serves the application shell.
 2. `bash .agents/pipeline/scripts/check-preview-health.sh <pr>` passes.
-3. The seed lists the synthetic fixtures with the actors in `intake.md`,
-   including a second isolation boundary/role for denial walks (and the host
-   mapping when host-based). A preview that cannot seed has failed.
+3. When `.domain.isolation != "none"` or `.domain.roles` is non-empty, verify
+   the seed lists synthetic fixtures with the actors in `intake.md`, including
+   a second isolation boundary/role for denial walks (and the host mapping when
+   host-based). Otherwise skip seed-actor checks.
 4. `sdlc environment logs <pr>` shows no unexpected errors.
 
 Anything that differs from the contract fails the gate.

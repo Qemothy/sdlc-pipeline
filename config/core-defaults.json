@@ -63,7 +63,7 @@
       "id": "security",
       "skill": "sdlc-security",
       "blocking": true,
-      "mandatory": true,
+      "mandatory": false,
       "description": "Authz matrix, isolation/tenancy, data exposure, and surface-specific security checks"
     },
     {

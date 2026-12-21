@@ -6,9 +6,11 @@ disable-model-invocation: true
 
 # Adversarial
 
-Make this feature fail. Every attempt must be reproducible by a human from the
-command line: no speculation, no unseeded fuzzing. Reproduce an intermittent
-attempt twice before recording it.
+Make this feature fail. Skip (`skip --reason "no attack surface in diff"`) when
+the diff exposes no routes, untrusted input, concurrency, money, files, or
+limits. Every attempt must be reproducible by a human from the command line: no
+speculation, no unseeded fuzzing. Reproduce an intermittent attempt twice
+before recording it.
 
 ## Scope
 
