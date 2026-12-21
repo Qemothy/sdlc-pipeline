@@ -697,7 +697,7 @@ printf 'sec\n' > "$repo/.agent/1/reports/security.md"
 printf 'adv\n' > "$repo/.agent/1/reports/adversarial.md"
 printf 'ux\n' > "$repo/.agent/1/reports/ux.md"
 (
-  cd "$repo"
+  cd "$repo" || exit
   bash .agents/pipeline/scripts/gate.sh 1 security pass --artifact .agent/1/reports/security.md >/dev/null &
   p1=$!
   bash .agents/pipeline/scripts/gate.sh 1 adversarial pass --artifact .agent/1/reports/adversarial.md >/dev/null &
