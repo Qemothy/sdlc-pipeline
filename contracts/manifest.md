@@ -24,7 +24,8 @@ one). Fields below are the reference; `sdlc doctor` rejects unknown keys.
 - `version` — manifest schema version; currently `1`.
 - `profile` — pipeline product mold: `web-app` (all gates), `api-service`
   (no UX/smoke-browser by default), `library` / `cli` (no preview; UX, smoke,
-  e2e disabled; `environment.tier` defaults to `none`).
+  e2e disabled; `environment.dev.mode` and `environment.preview.mode` default
+  to `none`).
   A disabled stage is recorded `skip` with a reason, never a silent pass.
 - `baseBranch` — default branch used for diffs and stack bases. Default `main`.
 - `rendering` — `mpa | spa | hybrid`; drives the interaction-performance
@@ -68,13 +69,21 @@ one). Fields below are the reference; `sdlc doctor` rejects unknown keys.
   prints the label to apply manually). `governance.rulesLabel` defaults to
   `needs-human-rules-review`.
 - `tickets` — tracker label vocabulary and closing pattern.
-- `environment.tier` — `ephemeral` (per-PR environment), `leased` (shared
-  environment behind a lease; adapter must implement `lease`/`release`),
-  `local` (agent-host stack) or `none` (no preview; environment adapter is
-  optional). `environment.checks` are logical preview check names; `checkMap`
-  maps each logical name to the provider's check name; `docsOnlyCheck` marks an
-  intended docs-only skip. `teardownOnFinish` opts into tearing down the
-  preview when a run finishes (leases are always released best-effort).
+- `environment` — explicit split into two roles:
+  - `environment.dev.mode` — `compose` (per-worktree Docker Compose stack),
+    `custom` (per-worktree custom adapter), or `none`.
+  - `environment.preview.mode` — `dev` (reuses the worktree's isolated `dev`
+    environment, resetting its state on `provision --role preview`),
+    `ephemeral` (per-branch/PR environment), `pool` (multiple pooled
+    environments behind `lease`/`release`), or `none`.
+  - `environment.preview.availableAt` — `worktree` (available immediately at
+    launch) or `draft-pr` (created after push/draft PR; `baseline.sh` defers
+    `unit` when `dev.mode=none` and `unit.needsEnv != "none"`).
+  - `environment.preview.teardownOnFinish` — opts into tearing down the
+    worktree/preview environment when a run finishes (aborts always tear down
+    unless `--keep-env` is passed).
+  - `environment.checks`, `checkMap`, `docsOnlyCheck`, `urlPattern` — logical
+    preview check names, provider mapping, docs-only skip check, URL pattern.
 - `quality` — `allowlistFile`, `coverageScript`, `protectedFiles`,
   `agentProtectedPaths`, `strictTypeScript`, `semgrepConfig`,
   `allowedSuppressions` (`{id, allow:[codes], requireComment}` matching pack

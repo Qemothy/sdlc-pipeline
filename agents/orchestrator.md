@@ -18,6 +18,9 @@ permissions:
   - action: subagent
     resource: "planner"
     effect: allow
+  - action: subagent
+    resource: "implementer"
+    effect: allow
   - action: skill
     resource: "*"
     effect: deny

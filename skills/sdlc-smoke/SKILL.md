@@ -37,7 +37,7 @@ and `roles == []`, record `not applicable`.
 
 ## Preview checks
 
-- Run `bash .agents/pipeline/scripts/check-headers.sh <url>` when `.environment.tier != "local"`.
+- Run `bash .agents/pipeline/scripts/check-headers.sh <url>` when `.environment.preview.mode != "dev"`.
 - Run `bash .agents/pipeline/scripts/lighthouse-check.sh <url> .agent/<issue>/evidence/lighthouse-mobile.json` when Lighthouse is installed.
 - When `quality.performance` is declared and UI, data-path or navigation
   changed: the interaction guard is green and `evidence/perf-sample.json`

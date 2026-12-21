@@ -30,7 +30,14 @@
     "closingPattern": "closes[[:space:]]+#{{issue}}([^0-9]|$)"
   },
   "environment": {
-    "tier": "ephemeral",
+    "dev": {
+      "mode": "none"
+    },
+    "preview": {
+      "mode": "ephemeral",
+      "availableAt": "draft-pr",
+      "teardownOnFinish": false
+    },
     "checks": [
       "preview/deploy",
       "preview/seed",

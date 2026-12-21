@@ -12,12 +12,14 @@ local deploy.
 
 ## Wait
 
-Read `.environment.tier`. Stamp `preview` `skip` with a reason when
-`.environment.tier == "none"` (library/cli profiles) or when the diff touches
+Read `.environment.preview.mode`. Stamp `preview` `skip` with a reason when
+`.environment.preview.mode == "none"` (library/cli profiles) or when the diff touches
 no user-visible UI or HTTP routes (e.g. backend/CLI/compiler/docs-only change).
-For `leased`, acquire the lease first
-(`.agents/pipeline/bin/sdlc environment lease <pr>`); `finish-ticket.sh` and
-`abort-run.sh` release/teardown via the adapter.
+For `pool`, acquire a lease first
+(`.agents/pipeline/bin/sdlc environment lease <pr>`); for `dev`, run
+`.agents/pipeline/bin/sdlc environment provision --role preview <pr>` to reset
+and start the worktree stack. `finish-ticket.sh` and `abort-run.sh`
+release/teardown via the adapter against the ticket's worktree.
 
 The preview needs a PR: if none exists, open the draft as in `sdlc-pr` §Open
 (without stamping `pr`). Then:

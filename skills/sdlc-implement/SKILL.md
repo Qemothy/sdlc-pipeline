@@ -24,10 +24,13 @@ never redo a `complete` slice.
 
 In the worktree create branch `sdlc/<issue>-<short-slug>` from the prompt's
 base (stacked `Base: <branch>@<head>`, keep an existing branch; root
-`origin/<baseBranch>`), set `run.json.branch`, then run
-`bash .agents/pipeline/scripts/baseline.sh <issue>`. Never rebase a stacked
-branch onto the default branch while working. A red baseline is pre-existing:
-record `blocked` and hand it back.
+`origin/<baseBranch>`) and set `run.json.branch`. Never rebase a stacked branch
+onto the default branch while working. Do **not** run `baseline.sh` when
+launched by the orchestrator — the orchestrator already verified a green
+baseline before launching (and stacked children build on a verified-ready
+parent). Only if invoked standalone without an orchestrator-verified baseline,
+run `bash .agents/pipeline/scripts/baseline.sh <issue>`; a red baseline is
+pre-existing: record `blocked` and hand it back.
 
 ## Per slice
 

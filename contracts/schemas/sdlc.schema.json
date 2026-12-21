@@ -106,7 +106,22 @@
     "environment": {
       "type": "object",
       "properties": {
-        "tier": { "enum": ["ephemeral", "leased", "local", "none"], "default": "ephemeral" },
+        "dev": {
+          "type": "object",
+          "properties": {
+            "mode": { "enum": ["compose", "custom", "none"], "default": "none" }
+          },
+          "additionalProperties": false
+        },
+        "preview": {
+          "type": "object",
+          "properties": {
+            "mode": { "enum": ["dev", "ephemeral", "pool", "none"], "default": "ephemeral" },
+            "availableAt": { "enum": ["worktree", "draft-pr"], "default": "draft-pr" },
+            "teardownOnFinish": { "type": "boolean", "default": false }
+          },
+          "additionalProperties": false
+        },
         "checks": { "type": "array", "items": { "type": "string" } },
         "docsOnlyCheck": { "type": "string" },
         "checkMap": {
@@ -114,8 +129,7 @@
           "description": "Logical check name -> provider check name.",
           "additionalProperties": { "type": "string", "minLength": 1 }
         },
-        "urlPattern": { "type": "string" },
-        "teardownOnFinish": { "type": "boolean", "default": false }
+        "urlPattern": { "type": "string" }
       },
       "additionalProperties": false
     },
@@ -234,7 +248,8 @@
         "run": { "type": "string", "minLength": 1 },
         "targets": { "type": "string" },
         "targetsFrom": { "type": "string" },
-        "needs": { "type": "array", "items": { "type": "string" } }
+        "needs": { "type": "array", "items": { "type": "string" } },
+        "needsEnv": { "enum": ["none", "dev", "preview"] }
       },
       "additionalProperties": false
     },
