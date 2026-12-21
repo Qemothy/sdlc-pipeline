@@ -112,12 +112,12 @@ check names map to provider names with `environment.checkMap`.
 
 ### `environment`
 
-Per-ticket ephemeral preview environments.
+Per-worktree dev and per-ticket preview environments.
 
 | Verb | Arguments | Output |
 | --- | --- | --- |
 | `capabilities --json` | — | `{"capabilities":[...]}` |
-| `init [--role dev\|preview]` | — | Initializes an isolated per-worktree slot (DB/services/ports) and writes `.runtime/env.sh` + `.env` (required when `environment.dev.mode != "none"`) |
+| `init [--role dev\|preview]` | — | Initializes an isolated per-worktree slot (DB/services/ports) and writes `.runtime/env.sh` + `.env` (required when `environment.dev.mode != "none"`, or when a worktree-available preview is configured: `preview.mode` is `ephemeral`/`pool` and `preview.availableAt = "worktree"`) |
 | `provision [pr] [--role dev\|preview] [--head <sha>] --json` | — | `{"url":"https://..."}` or `{"base":"https://...","hosts":{...},"actors":[...]}` |
 | `url [pr] [--role dev\|preview] --json` | — | same shape as `provision`; `base` is used when present, else `url` |
 | `seed [pr] [--role dev\|preview]` | — | Seeded state; exits non-zero on failure |
@@ -130,9 +130,10 @@ Per-ticket ephemeral preview environments.
 | `access <pr> [--host <name>] --json` | — | optional `{"headers":{...}}` or `{"proxy":"http://..."}` for gated previews (Access/basic auth) |
 
 Required: `provision`, `url`, `seed`, `wait-healthy`, `logs`, `teardown`; for
-`dev.mode != "none"` also `init`; for `preview.mode = "pool"` also
-`lease`/`release`; when both `dev.mode = "none"` and `preview.mode = "none"`
-the adapter is optional.
+`dev.mode != "none"` or a worktree-available preview (`preview.mode` in
+`ephemeral`/`pool` and `preview.availableAt = "worktree"`) also `init`; for
+`preview.mode = "pool"` also `lease`/`release`; when both `dev.mode = "none"`
+and `preview.mode = "none"` the adapter is optional.
 
 `url`/`provision` return `hosts` (logical host name → URL) and `actors`
 (`{role, user, host?, secretRef?}`, no secrets) when the app is host-based or

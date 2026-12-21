@@ -30,7 +30,9 @@ launched by the orchestrator — the orchestrator already verified a green
 baseline before launching (and stacked children build on a verified-ready
 parent). Only if invoked standalone without an orchestrator-verified baseline,
 run `bash .agents/pipeline/scripts/baseline.sh <issue>`; a red baseline is
-pre-existing: record `blocked` and hand it back.
+pre-existing: record `blocked` and hand it back. When the worktree has
+`.runtime/env.sh`, `evidence.sh` and `sdlc check run` source it automatically;
+source it yourself for direct fast-tier shell commands.
 
 ## Per slice
 

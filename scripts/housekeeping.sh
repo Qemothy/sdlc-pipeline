@@ -27,6 +27,7 @@ done
 command -v jq >/dev/null 2>&1 || { echo "housekeeping: jq is required" >&2; exit 2; }
 # shellcheck source=lib.sh
 source "$root/.agents/pipeline/scripts/lib.sh"
+sdlc_env_source
 resolved="$(sdlc_config_resolve)"
 base_branch="$(printf '%s' "$resolved" | jq -r '.baseBranch // "main"')"
 report="$root/.agent/housekeeping.md"

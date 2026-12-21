@@ -45,9 +45,12 @@ one). Fields below are the reference; `sdlc doctor` rejects unknown keys.
   `lint` / `formatCheck`), **unit** and **build**; a missing required category
   needs `waivers.<category>` with a reason (a manifest edit, held for a human
   by the floor scan). `static` is an array of `{id, run}`. A command entry may
-  be a string or `{id, run, targets, targetsFrom, needs}`: `targets` names the
-  placeholder replaced by touched targets in the fast tier, `targetsFrom`
-  names the resolver strategy, `needs` lists tool probes in `tools`.
+  be a string or `{id, run, targets, targetsFrom, needs, needsEnv}`: `targets`
+  names the placeholder replaced by touched targets in the fast tier,
+  `targetsFrom` names the resolver strategy, `needs` lists tool probes in
+  `tools`, and `needsEnv` (`none | dev | preview`, defaulting to `dev` for
+  integration and `preview` for e2e) declares which isolated environment the
+  command needs.
   Optional commands: `install`, `lintChanged`, `formatCheck`, `integration`,
   `e2e`, `e2eList`, `coverageChanged`, `dependencyAudit`, `deadCode`,
   `architecture`, `performanceSample`, `prePush`, `mutation`.
@@ -77,8 +80,9 @@ one). Fields below are the reference; `sdlc doctor` rejects unknown keys.
     `ephemeral` (per-branch/PR environment), `pool` (multiple pooled
     environments behind `lease`/`release`), or `none`.
   - `environment.preview.availableAt` — `worktree` (available immediately at
-    launch) or `draft-pr` (created after push/draft PR; `baseline.sh` defers
-    `unit` when `dev.mode=none` and `unit.needsEnv != "none"`).
+    launch) or `draft-pr` (created after push/draft PR). `baseline.sh` defers
+    `unit` when `dev.mode=none`, `unit.needsEnv != "none"`, and
+    `preview.mode != "none"`.
   - `environment.preview.teardownOnFinish` — opts into tearing down the
     worktree/preview environment when a run finishes (aborts always tear down
     unless `--keep-env` is passed).

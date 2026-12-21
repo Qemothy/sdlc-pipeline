@@ -41,6 +41,9 @@ done
 }
 
 root="$(git rev-parse --show-toplevel)"
+# shellcheck source=lib.sh
+source "$root/.agents/pipeline/scripts/lib.sh"
+sdlc_env_source
 dir="$root/.agent/$issue/evidence"
 mkdir -p "$dir"
 log="$dir/$slug.log"

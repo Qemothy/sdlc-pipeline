@@ -441,9 +441,10 @@ check_adapters() {
   require_jq
   local only="${1:-}"
   local failed=0
-  local dev_mode="none" preview_mode="ephemeral"
+  local dev_mode="none" preview_mode="ephemeral" preview_avail="draft-pr"
   dev_mode="$(resolve_config 2>/dev/null | jq -r '.environment.dev.mode // "none"' 2>/dev/null || echo none)"
   preview_mode="$(resolve_config 2>/dev/null | jq -r '.environment.preview.mode // "ephemeral"' 2>/dev/null || echo ephemeral)"
+  preview_avail="$(resolve_config 2>/dev/null | jq -r '.environment.preview.availableAt // "draft-pr"' 2>/dev/null || echo draft-pr)"
   declare -A required=(
     [tickets]="view comment label"
     [codehost]="pr.view pr.create pr.edit pr.ready pr.retarget"
@@ -485,8 +486,13 @@ check_adapters() {
         missing+="$verb "
       fi
     done
-    if [ "$cap" = "environment" ] && [ "$dev_mode" != "none" ]; then
-      if ! printf '%s' "$caps" | jq -e '.capabilities | index("init") != null' >/dev/null 2>&1; then
+    if [ "$cap" = "environment" ]; then
+      need_init=0
+      [ "$dev_mode" != "none" ] && need_init=1
+      if { [ "$preview_mode" = "ephemeral" ] || [ "$preview_mode" = "pool" ]; } && [ "$preview_avail" = "worktree" ]; then
+        need_init=1
+      fi
+      if [ "$need_init" -eq 1 ] && ! printf '%s' "$caps" | jq -e '.capabilities | index("init") != null' >/dev/null 2>&1; then
         missing+="init "
       fi
     fi
@@ -1002,6 +1008,13 @@ cmd_check_run() {
       [ -n "$f" ] || continue
       [ -x "$f" ] && checks+=("$f")
     done < <(find "$root/.agents/checks" -maxdepth 1 -type f 2>/dev/null | sort)
+  fi
+
+  if [ -f "$root/.runtime/env.sh" ]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "$root/.runtime/env.sh"
+    set +a
   fi
 
   local all_findings='[]'

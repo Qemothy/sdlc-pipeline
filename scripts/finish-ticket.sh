@@ -59,12 +59,26 @@ sdlc_bin="$env_root/.agents/pipeline/bin/sdlc"
 [ -x "$sdlc_bin" ] || sdlc_bin="$REPO/.agents/pipeline/bin/sdlc"
 if [ "$keep_env" -eq 0 ] && [ -x "$sdlc_bin" ]; then
   caps="$(SDLC_ROOT="$env_root" "$sdlc_bin" environment capabilities --json 2>/dev/null || true)"
-  if [ -n "$pr" ] && printf '%s' "$caps" | jq -e '.capabilities | index("release") != null' >/dev/null 2>&1; then
+  dev_mode="$(SDLC_ROOT="$env_root" "$sdlc_bin" config get '.environment.dev.mode' 'none' 2>/dev/null || echo none)"
+  preview_mode="$(SDLC_ROOT="$env_root" "$sdlc_bin" config get '.environment.preview.mode' 'ephemeral' 2>/dev/null || echo ephemeral)"
+  if [ "$preview_mode" = "pool" ] && [ -n "$pr" ] && printf '%s' "$caps" | jq -e '.capabilities | index("release") != null' >/dev/null 2>&1; then
     SDLC_ROOT="$env_root" "$sdlc_bin" environment release "$pr" >/dev/null 2>&1 || echo "finish: environment release $pr failed (best-effort)" >&2
   fi
   teardown_on_finish="$(SDLC_ROOT="$env_root" "$sdlc_bin" config get '.environment.preview.teardownOnFinish' 'false' 2>/dev/null || echo false)"
   if [ "$teardown_on_finish" = "true" ] && printf '%s' "$caps" | jq -e '.capabilities | index("teardown") != null' >/dev/null 2>&1; then
-    SDLC_ROOT="$env_root" "$sdlc_bin" environment teardown "${pr:-$issue}" >/dev/null 2>&1 || echo "finish: environment teardown failed (best-effort)" >&2
+    roles=()
+    [ "$dev_mode" != "none" ] && roles+=("dev")
+    case "$preview_mode" in
+      ephemeral | pool) roles+=("preview") ;;
+      dev) [ "$dev_mode" = "none" ] && roles+=("preview") ;;
+    esac
+    for role in "${roles[@]}"; do
+      if [ "$role" = "preview" ] && [ -n "$pr" ]; then
+        SDLC_ROOT="$env_root" "$sdlc_bin" environment teardown "$pr" --role preview >/dev/null 2>&1 || echo "finish: environment teardown preview failed (best-effort)" >&2
+      else
+        SDLC_ROOT="$env_root" "$sdlc_bin" environment teardown --role "$role" >/dev/null 2>&1 || echo "finish: environment teardown $role failed (best-effort)" >&2
+      fi
+    done
   fi
 fi
 

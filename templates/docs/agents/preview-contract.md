@@ -1,9 +1,10 @@
 # Preview contract
 
-What "seeded" and "healthy" mean for this project. The adapter verbs, tier
-semantics (`ephemeral | leased | local | none`), health payload fields and CI
-`triggerModel` are owned by `.agents/pipeline/contracts/adapters.md`; the
-preview wait and check rules by `.agents/pipeline/contracts/ci-retries.md` and
+What "seeded" and "healthy" mean for this project. The adapter verbs,
+environment semantics (`environment.dev.mode` and `environment.preview.mode`),
+health payload fields and CI `triggerModel` are owned by
+`.agents/pipeline/contracts/adapters.md`; the preview wait and check rules by
+`.agents/pipeline/contracts/ci-retries.md` and
 `.agents/pipeline/skills/sdlc-preview/SKILL.md`.
 
 Previews are synthetic-only: no production data, no production credentials, no
@@ -17,7 +18,7 @@ to provider names through `environment.checkMap`. Every required check must
 reach `success` at the ticket head; an intended docs-only change is the normal
 exception (`environment.docsOnlyCheck` succeeds, stage records `skip`). The
 preview stage may also record a reasoned `skip` for changes with no
-user-visible UI or HTTP surface, or profiles/tiers without previews.
+user-visible UI or HTTP surface, or profiles/modes without previews.
 
 ## Interaction performance evidence
 

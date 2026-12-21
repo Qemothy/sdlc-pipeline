@@ -34,11 +34,20 @@ fi
 mkdir -p "$dir/evidence"
 head="$(git rev-parse HEAD)"
 started="$(date -Iseconds)"
-if [ "$needs_env" != "none" ] && [ "$dev_mode" = "none" ] && { [ "$preview_mode" = "ephemeral" ] || [ "$preview_mode" = "pool" ]; } && [ "$preview_avail" = "draft-pr" ]; then
+base_branch="$(sdlc_config_get '.baseBranch' 'main')"
+base_ref="origin/$base_branch"
+if git rev-parse --verify --quiet "${base_ref}^{commit}" >/dev/null 2>&1; then
+  base_sha="$(git rev-parse "${base_ref}^{commit}")"
+  if [ "$head" != "$base_sha" ]; then
+    echo "baseline: HEAD ${head:0:7} is not the base $base_ref ${base_sha:0:7}; update the checkout to the base before capturing the baseline" >&2
+    exit 1
+  fi
+fi
+if [ "$needs_env" != "none" ] && [ "$dev_mode" = "none" ] && [ "$preview_mode" != "none" ]; then
   jq -n --arg head "$head" --arg cmd "$unit" --arg cid "$unit_id" --arg at "$started" \
-    --arg reason "unit needsEnv=$needs_env; dev.mode=none and preview.availableAt=draft-pr" \
+    --arg reason "unit needsEnv=$needs_env; dev.mode=none and preview.mode=$preview_mode availableAt=$preview_avail" \
     '{head: $head, commandId: $cid, command: $cmd, exit: 0, at: $at, green: true, deferred: true, reason: $reason}' > "$dir/baseline.json"
-  echo "baseline: deferred until draft-pr preview at ${head:0:7}"
+  echo "baseline: deferred until $preview_mode preview at ${head:0:7}"
   exit 0
 fi
 set +e

@@ -32,8 +32,9 @@ before launch with `sdlc tickets claim <id>` when supported; else the local
 
 ## Baseline
 
-Before launching any implementer, run the unit baseline **once** on the base
-commit in the main checkout:
+Before launching any implementer, make sure the main checkout is at the batch
+base (`origin/<baseBranch>` — fetch/update it if needed; `baseline.sh` refuses
+a mismatched HEAD), then run the unit baseline **once** in the main checkout:
 
 ```sh
 bash .agents/pipeline/scripts/baseline.sh

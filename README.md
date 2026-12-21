@@ -79,7 +79,8 @@ implementer agent may load via `agents.extraSkills` in the manifest.
    and gates. See `contracts/manifest.md` and `docs/stack-packs.md`.
 3. Implement the four adapters under `.agents/adapters/<capability>` by
    following `contracts/adapters.md` (any language). Declare the environment
-   tier (`ephemeral | leased | local | none`) and the CI `triggerModel`.
+   roles (`environment.dev.mode` and `environment.preview.mode`) and the CI
+   `triggerModel`.
 4. Add optional consumer checks in `.agents/checks/*` following
    `contracts/checks.md`.
 5. Render the role agents and verify the wiring:
@@ -99,7 +100,7 @@ The dispatcher exposes four consumer-implemented capabilities: `tickets`,
 Key mechanics live in their contracts, not here:
 
 - **Manifest, typed commands, gates, profiles, governance** — `contracts/manifest.md`
-- **Stack packs, profiles and tiers, domain/rendering** — `docs/stack-packs.md`
+- **Stack packs, profiles and environment modes, domain/rendering** — `docs/stack-packs.md`
 - **Checks and consumer check plugins** — `contracts/checks.md`
 
 ## Development

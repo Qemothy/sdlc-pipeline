@@ -130,20 +130,25 @@ if [ -x "$WDIR/.agents/pipeline/bin/sdlc" ]; then
   dev_mode="$(SDLC_ROOT="$WDIR" "$WDIR/.agents/pipeline/bin/sdlc" config get '.environment.dev.mode' 'none' 2>/dev/null || echo none)"
   preview_mode="$(SDLC_ROOT="$WDIR" "$WDIR/.agents/pipeline/bin/sdlc" config get '.environment.preview.mode' 'none' 2>/dev/null || echo none)"
   preview_avail="$(SDLC_ROOT="$WDIR" "$WDIR/.agents/pipeline/bin/sdlc" config get '.environment.preview.availableAt' 'draft-pr' 2>/dev/null || echo draft-pr)"
-  init_role=""
+  init_roles=()
   if [ "$dev_mode" != "none" ]; then
-    init_role="dev"
-  elif { [ "$preview_mode" = "ephemeral" ] || [ "$preview_mode" = "pool" ]; } && [ "$preview_avail" = "worktree" ]; then
-    init_role="preview"
+    init_roles+=("dev")
   fi
-  if [ -n "$init_role" ]; then
+  if { [ "$preview_mode" = "ephemeral" ] || [ "$preview_mode" = "pool" ]; } && [ "$preview_avail" = "worktree" ]; then
+    init_roles+=("preview")
+  fi
+  if [ "${#init_roles[@]}" -gt 0 ]; then
     caps="$(SDLC_ROOT="$WDIR" "$WDIR/.agents/pipeline/bin/sdlc" environment capabilities --json 2>/dev/null || true)"
-    if printf '%s' "$caps" | jq -e '.capabilities | index("init") != null' >/dev/null 2>&1; then
+    if ! printf '%s' "$caps" | jq -e '.capabilities | index("init") != null' >/dev/null 2>&1; then
+      echo "launch: environment adapter lacks init capability required for role(s): ${init_roles[*]}" >&2
+      exit 1
+    fi
+    for init_role in "${init_roles[@]}"; do
       if ! SDLC_ROOT="$WDIR" "$WDIR/.agents/pipeline/bin/sdlc" environment init --role "$init_role" >&2; then
         echo "launch: environment init --role $init_role failed in $WDIR" >&2
         exit 1
       fi
-    fi
+    done
   fi
 fi
 

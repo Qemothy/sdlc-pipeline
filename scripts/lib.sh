@@ -184,5 +184,3 @@ sdlc_command_needs_env() {
     *) printf 'none\n' ;;
   esac
 }
-
-
