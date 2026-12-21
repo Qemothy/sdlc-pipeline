@@ -93,9 +93,15 @@ one). Fields below are the reference; `sdlc doctor` rejects unknown keys.
   model (which shares that reviewer's family). An explicit `models.arbiter` must
   differ from the implementer and every reviewer. `reviewers` is a list of
   `{name, model}` entries or a legacy object map; `minReviewers` defaults to 2.
-  Doctor enforces presence, distinct reviewer models, distinct provider families,
-  that no reviewer shares the implementer model, and that a configured arbiter
-  is independent of the implementer and reviewers. `sdlc render-agents` writes
+  A reviewer entry may set `family` (the model's vendor, e.g. `openai`,
+  `anthropic`, `google`, `zhipu`); when unset, doctor derives it from the model
+  name (the part after the provider prefix, e.g. `gpt-*` → openai, `claude*` →
+  anthropic, `gemini*` → google, `glm*` → zhipu). Provider (the `github-copilot/`,
+  `azure/` or `openrouter/` prefix) is not a family: the same family can be served
+  by several providers. Doctor enforces presence, distinct reviewer models,
+  distinct reviewer families, that no reviewer shares the implementer model or
+  family, and that a configured arbiter is independent of the implementer and
+  reviewers by model. `sdlc render-agents` writes
   `.opencode/agents/*.md` from pipeline templates and these values.
 
 Credentials never belong in this file.

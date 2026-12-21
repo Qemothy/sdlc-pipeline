@@ -501,6 +501,24 @@ check_adapters() {
   return "$failed"
 }
 
+model_family() {
+  local id="${1%%#*}"
+  id="${id##*/}"
+  id="${id,,}"
+  case "$id" in
+    '') echo "" ;;
+    gpt-* | o[0-9]* | codex*) echo "openai" ;;
+    claude* | haiku* | sonnet* | opus*) echo "anthropic" ;;
+    gemini* | gemma*) echo "google" ;;
+    glm*) echo "zhipu" ;;
+    qwen*) echo "alibaba" ;;
+    deepseek*) echo "deepseek" ;;
+    llama*) echo "meta" ;;
+    mistral* | mixtral*) echo "mistral" ;;
+    *) echo "$id" ;;
+  esac
+}
+
 doctor_command_entry() {
   local label="$1" entry="$2"
   local run
@@ -819,18 +837,32 @@ doctor() {
     reviewer_json="$(normalized_reviewers 2>/dev/null || echo '[]')"
   fi
   if [ -n "$reviewer_json" ] && [ "$reviewer_json" != "[]" ]; then
-    local rname rmodel
-    while IFS=$'\t' read -r rname rmodel; do
+    local rname rmodel rfamily fam implementer_family
+    local -A family_owner=()
+    implementer_family="$(model_family "$implementer_model")"
+    while IFS=$'\t' read -r rname rmodel rfamily; do
       [ -n "$rname" ] || continue
       if [ -z "$rmodel" ] || [ "$rmodel" = "null" ]; then
         echo "doctor: reviewer '$rname' has no model" >&2
         failed=1
-      elif [ "$rmodel" = "$implementer_model" ]; then
+        continue
+      fi
+      fam="${rfamily:-$(model_family "$rmodel")}"
+      if [ "$rmodel" = "$implementer_model" ]; then
         echo "doctor: reviewer '$rname' uses the implementer model ($implementer_model); reviewers must be a different model family" >&2
         failed=1
+      elif [ -n "$implementer_family" ] && [ "$fam" = "$implementer_family" ]; then
+        echo "doctor: reviewer '$rname' is in the implementer's model family ($fam); reviewers must be a different model family" >&2
+        failed=1
       fi
-    done < <(printf '%s' "$reviewer_json" | jq -r '.[] | [(.name // ""), (.model // "")] | @tsv')
-    local dup_models dup_families
+      if [ -n "${family_owner[$fam]:-}" ]; then
+        echo "doctor: reviewers '${family_owner[$fam]}' and '$rname' share model family '$fam'; reviewers must be different model families" >&2
+        failed=1
+      else
+        family_owner[$fam]="$rname"
+      fi
+    done < <(printf '%s' "$reviewer_json" | jq -r '.[] | [(.name // ""), (.model // ""), (.family // "")] | @tsv')
+    local dup_models
     dup_models="$(printf '%s' "$reviewer_json" | jq -r '[.[].model // ""] | group_by(.)[] | select(length > 1) | .[0]' 2>/dev/null || true)"
     if [ -n "$dup_models" ]; then
       echo "doctor: reviewer models must be distinct: $(printf '%s' "$dup_models" | tr '\n' ' ')" >&2
@@ -842,14 +874,6 @@ doctor() {
         echo "doctor: models.arbiter uses reviewer model ($arbiter_model) shared with $arbiter_clash; arbiter must be independent of reviewers" >&2
         failed=1
       fi
-    fi
-    dup_families="$(printf '%s' "$reviewer_json" | jq -r '
-      def fam: split("/") | if length >= 3 then (.[0] + "/" + .[1]) else .[0] end;
-      [.[].model // "" | select(length > 0) | fam] | group_by(.)[] | select(length > 1) | .[0]
-    ' 2>/dev/null || true)"
-    if [ -n "$dup_families" ]; then
-      echo "doctor: reviewers share a provider family: $(printf '%s' "$dup_families" | tr '\n' ' ')" >&2
-      failed=1
     fi
   fi
 
