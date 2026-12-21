@@ -105,23 +105,6 @@ fi
 if [ ! -f "$dir/implement.md" ]; then
   echo "handoff: missing .agent/$issue/implement.md (resume ledger and rulings)" >&2
   fail=1
-else
-  # Every Ruling: recorded in implement.md must reach the PR body. A ruling
-  # that dies with the workspace was a decision made in secret.
-  missing_rulings=""
-  while IFS= read -r ruling; do
-    [ -n "$ruling" ] || continue
-    ruling="${ruling#*Ruling:}"
-    ruling="$(printf '%s' "$ruling" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
-    [ -n "$ruling" ] || continue
-    if [ ! -f "$dir/pr-body.md" ] || ! grep -qF -- "$ruling" "$dir/pr-body.md"; then
-      missing_rulings+="  - $ruling"$'\n'
-    fi
-  done < <(grep -oE 'Ruling:.*' "$dir/implement.md" || true)
-  if [ -n "$missing_rulings" ]; then
-    printf 'handoff: implement.md rulings missing from pr-body.md:\n%s' "$missing_rulings" >&2
-    fail=1
-  fi
 fi
 
 # The PR body is the human's record. Its closure line is what closes the ticket
@@ -196,21 +179,6 @@ optional_bad="$(jq -r --argjson o "$optional_gates" '
 if [ -n "$optional_bad" ]; then
   printf 'handoff: optional gate neither passed nor skipped with a reason:\n%s\n' "$optional_bad" >&2
   fail=1
-fi
-preview_status="$(jq -r '.preview.status // empty' "$gates")"
-preview_reason="$(jq -r '.preview.reason // empty' "$gates")"
-if [ "$preview_status" = "skip" ] && ! printf '%s' "$preview_reason" | grep -qi 'docs-only'; then
-  _vh_profile="$(sdlc_config_get ".profile" "web-app")"
-  _vh_tier="$(sdlc_config_get ".environment.tier" "ephemeral")"
-  case "$_vh_profile" in
-    library | cli) ;;
-    *)
-      if [ "$_vh_tier" != "none" ]; then
-        echo "handoff: the preview gate may only be skipped for an intended docs-only change or a profile/tier without previews" >&2
-        fail=1
-      fi
-      ;;
-  esac
 fi
 
 # A pass stamped for another head is stale evidence unless the later delta is

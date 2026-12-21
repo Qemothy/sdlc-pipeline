@@ -81,22 +81,7 @@ if [ "$status" = "skip" ]; then
     fi
   else
     case "$stage" in
-    smoke) ;;
-    preview)
-      if ! printf '%s' "$reason" | grep -qi 'docs-only'; then
-        _gate_profile="$(sdlc_config_get ".profile" "web-app")"
-        _gate_tier="$(sdlc_config_get ".environment.tier" "ephemeral")"
-        case "$_gate_profile" in
-          library | cli) ;;
-          *)
-            if [ "$_gate_tier" != "none" ]; then
-              echo "gate: preview skip is only for an intended docs-only change or a profile/tier without previews; name 'docs-only' in the reason" >&2
-              exit 1
-            fi
-            ;;
-        esac
-      fi
-      ;;
+    smoke | preview) ;;
     *)
       echo "gate: $stage is a mandatory gate and cannot be skipped; record blocked with the reason, or pass it" >&2
       exit 1

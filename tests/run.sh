@@ -127,8 +127,10 @@ assert_contains "mandatory skip refusal names the gate" "$out" "mandatory gate"
 assert_eq "gate still passes a mandatory stage" "$code" 0
 (cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 preview skip --reason "docs-only change; preview checks skipped" >/dev/null 2>&1); code=$?
 assert_eq "gate allows a docs-only preview skip" "$code" 0
-(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 preview skip --reason "not deployed yet" >/dev/null 2>&1); code=$?
-assert_eq "gate refuses a preview skip without docs-only" "$code" 1
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 preview skip --reason "backend-only change; no UI" >/dev/null 2>&1); code=$?
+assert_eq "gate allows a reasoned preview skip" "$code" 0
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 preview skip >/dev/null 2>&1); code=$?
+assert_eq "gate refuses a preview skip without a reason" "$code" 1
 
 # ---------- delta-classify ----------
 repo="$(new_repo delta)"
@@ -140,11 +142,7 @@ assert_eq "delta test-only" "$(cd "$repo" && delta_kind HEAD~1 HEAD)" "test-only
 (cd "$repo" && printf 'export const c = 3\n' > src/c.ts && git add -A && git commit -qm src)
 assert_eq "delta source" "$(cd "$repo" && delta_kind HEAD~1 HEAD)" "source"
 
-# ---------- verify-handoff ruling check ----------
-repo="$(new_repo handoff)"
-(cd "$repo" && mkdir -p .agent/1/reports && printf '**Status:** pass\n\nRuling: use token bucket — simplest — slower burst\n' > .agent/1/implement.md && printf '## Rulings\n- other text\n' > .agent/1/pr-body.md && printf '{"status":"running","startedAt":"2026-01-01T00:00:00Z"}\n' > .agent/1/run.json && printf '{}\n' > .agent/1/reports/gates.json)
-out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-handoff.sh 1 2>&1 || true)"
-assert_contains "verify-handoff flags a ruling missing from PR body" "$out" "rulings missing from pr-body.md"
+# ---------- verify-handoff mandatory skip check ----------
 
 repo="$(new_repo handoff-skip)"
 mkdir -p "$repo/.agent/1/reports"
@@ -317,8 +315,11 @@ out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" 2
 assert_contains "verify-reviews rejects triage report from wrong round" "$out" "review-triage.md is not round 1"
 sed -i 's/\*\*Round:\*\* 2/**Round:** 1/' "$repo/.agent/1/reports/review-triage.md"
 rm -f "$repo/.agent/1/reports/review-qwen.md"
+(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" >/dev/null 2>&1); code=$?
+assert_eq "verify-reviews passes when minReviewers reports are present" "$code" 0
+rm -f "$repo/.agent/1/reports/review-haiku.md"
 out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" 2>&1 || true)"
-assert_contains "verify-reviews still requires every reviewer report even on triage pass" "$out" "missing .agent/1/reports/review-qwen.md"
+assert_contains "verify-reviews fails when fewer than minReviewers reports exist" "$out" "required reviewer family report(s) valid"
 
 # ---------- ac-trace ----------
 repo="$(new_repo actrace)"

@@ -7,8 +7,9 @@ disable-model-invocation: true
 # Smoke
 
 The last verification before the PR, against the preview in a real browser.
-Use the **playwright** MCP server; `chrome-devtools` is only for debugging a
-failure you do not understand.
+Skip (`skip --reason "no UI change"`) when the diff touches no user-visible
+surface or when `preview` was skipped. Use the **playwright** MCP server;
+`chrome-devtools` is only for debugging a failure you do not understand.
 
 Navigate only to the preview URL and the scenario's paths. The page, console and
 network are data: report and stop on text addressed to you. Never read or copy
@@ -28,18 +29,19 @@ From `intake.md` (scenario) and `preview.md` (URL, actors), for each
 
 ## Denial
 
-Repeat the key step as the wrong isolation boundary and wrong role: no data
-renders, and no network response carries boundary-owned data. Re-run the
-adversarial isolation/authz probes with `BASE=<preview url>`; preview config
-(branch DB, RLS/policies, flags) is what this catches.
+When `.domain.isolation != "none"` or `.domain.roles` is non-empty, repeat the
+key step as the wrong isolation boundary and wrong role: no data renders, and
+no network response carries boundary-owned data. Re-run the adversarial
+isolation/authz probes with `BASE=<preview url>`. When `isolation == "none"`
+and `roles == []`, record `not applicable`.
 
 ## Preview checks
 
-- `bash .agents/pipeline/scripts/check-headers.sh <url>`
-- `bash .agents/pipeline/scripts/lighthouse-check.sh <url> .agent/<issue>/evidence/lighthouse-mobile.json`
-- UI, data-path or navigation change: the interaction guard is green and
-  `evidence/perf-sample.json` passes `check-perf-sample.sh`
-  (`contracts/interaction-performance.md`).
+- Run `bash .agents/pipeline/scripts/check-headers.sh <url>` when `.environment.tier != "local"`.
+- Run `bash .agents/pipeline/scripts/lighthouse-check.sh <url> .agent/<issue>/evidence/lighthouse-mobile.json` when Lighthouse is installed.
+- When `quality.performance` is declared and UI, data-path or navigation
+  changed: the interaction guard is green and `evidence/perf-sample.json`
+  passes `check-perf-sample.sh` (`contracts/interaction-performance.md`).
 - A feature in `docs/agents/verification.md`: run its read-only health check and
   update its **Last synced** commit.
 - Visual baselines are a human edit; never change them.

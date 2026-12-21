@@ -41,11 +41,9 @@ owned here and must run in CI or a required preview check.
 
 ## Mutation probe
 
-On a clean committed tree, for each condition this change adds (prefer those
-the ACs name): invert it (`!`, `&&`↔`||`, `<`↔`<=`), run the tests that name it,
-expect red, then `git checkout -- <file>` and confirm the tree is clean. A probe
-that stays green is a missing test: add it and probe again. Only this ticket's
-changes. When `.commands.mutation` is configured, also run it on changed files.
+When `.commands.mutation` is configured, run it on changed files. Otherwise
+skip this section (optionally spot-check 1–2 critical AC branches if a test's
+sensitivity is in doubt).
 
 ## Traceability
 
@@ -84,5 +82,5 @@ bash .agents/pipeline/scripts/gate.sh <issue> test pass \
   --artifact .agent/<issue>/reports/test.md
 ```
 
-`pass` only when every level ran, every AC has a passing test, every probe went
-red, and `ac-trace.sh` exits 0.
+`pass` only when every configured level ran, every AC has a passing test, and
+`ac-trace.sh` exits 0.

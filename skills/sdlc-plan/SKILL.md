@@ -16,8 +16,8 @@ AC without leaving the tree red between slices.
 - **Test first.** Name each slice's failing test(s) before its files.
 - **Order by risk.** Tenant-scoped and money/data paths first, presentation
   last.
-- **Stay small.** ~100 changed lines per slice, ~300 per logical change. Over
-  ~400, split the ticket. A file heading past ~1000 lines needs an extraction
+- **Stay small.** Aim for ~100 changed lines per slice and ~300–400 per ticket
+  when practical. A file heading past ~1000 lines benefits from an extraction
   slice first.
 - **Replace, don't stack.** Delete or merge the replaced path in the same
   slice. An alias stays only for a named external consumer in the module
@@ -29,8 +29,9 @@ AC without leaving the tree red between slices.
   platform or library API; a stale API assumption is a plan defect.
 - **Money and concurrency invariants.** State the invariant and its runnable
   guard (race test, statechart, property check).
-- **Domain language.** A fuzzy term, a hard-to-reverse decision, or a product
-  decision the ticket leaves open marks the plan `blocked`.
+- **Rulings, not stalls.** Resolve technical choices the ticket leaves open
+  with a recorded `Ruling:` in the plan. Only a genuine product contradiction
+  or hard-to-reverse decision marks the plan `blocked`.
 
 ## Pre-flight scan
 
@@ -58,7 +59,6 @@ List what later deep stages cover:
 
 Also list inputs and conditions the spec is **silent** on that a reasonable user
 expects to work — one line each, pinned to the slice whose test owns it.
-Anything you cannot place marks the plan `blocked`.
 
 Write `.agent/<issue>/plan.md`:
 
@@ -101,8 +101,7 @@ None.
 
 ## Gate
 
-`pass` only when every AC has a test, every slice ends green, and there are no
-open questions. Max 6 slices; more means the ticket is too big.
+`pass` when every AC has a test and there are no blocking product questions.
 
 ```sh
 bash .agents/pipeline/scripts/gate.sh <issue> plan pass --artifact .agent/<issue>/plan.md
