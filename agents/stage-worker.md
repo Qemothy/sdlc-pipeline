@@ -28,6 +28,51 @@ permissions:
     resource: "*npm* test*"
     effect: deny
   - action: shell
+    resource: "*bun* test*"
+    effect: deny
+  - action: shell
+    resource: "*yarn* test*"
+    effect: deny
+  - action: shell
+    resource: "*go test*"
+    effect: deny
+  - action: shell
+    resource: "*cargo test*"
+    effect: deny
+  - action: shell
+    resource: "*manage.py test*"
+    effect: deny
+  - action: shell
+    resource: "*deno test*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet test*"
+    effect: deny
+  - action: shell
+    resource: "*mvn test*"
+    effect: deny
+  - action: shell
+    resource: "*mvnw test*"
+    effect: deny
+  - action: shell
+    resource: "*gradle test*"
+    effect: deny
+  - action: shell
+    resource: "*gradlew test*"
+    effect: deny
+  - action: shell
+    resource: "*make test*"
+    effect: deny
+  - action: shell
+    resource: "*rspec*"
+    effect: deny
+  - action: shell
+    resource: "*phpunit*"
+    effect: deny
+  - action: shell
+    resource: "*ctest*"
+    effect: deny
+  - action: shell
     resource: "*sdlc codehost pr ready*"
     effect: deny
   - action: shell
@@ -71,10 +116,11 @@ Rules:
   files — write only under `.agent/<issue>/`, stamp your gate (`pass`, `fail`,
   `skip`, or `blocked`), and return concrete repros/findings for the parent
   implementer to fix. **Unit and integration test runners (`pytest`, `unittest`,
-  `vitest`, `jest`, `npm test`) are blocked by permissions** — the implementer
-  runs `sdlc-test` before dispatching audits and after fixing findings; read
-  `reports/test.md` instead. Only `sdlc-adversarial` runs standalone probes
-  (`run-probe.sh`) and `sdlc-security` runs targeted route/boundary requests.
+  `vitest`, `jest`, `npm`/`bun`/`yarn` test, `go`/`cargo`/`manage.py` test, ...)
+  are blocked by permissions** — the implementer runs `sdlc-test` before
+  dispatching audits and after fixing findings; read `reports/test.md` instead.
+  Only `sdlc-adversarial` runs standalone probes (`run-probe.sh`) and
+  `sdlc-security` runs targeted route/boundary requests.
 - **Boundaries.** Always open PRs with `--draft`. Never merge, delete branches,
   touch production, or dispatch subagents.
 

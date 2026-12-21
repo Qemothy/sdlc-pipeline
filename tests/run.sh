@@ -874,6 +874,10 @@ assert_contains "implementer renders default code-simplification audit" "$(cat "
 assert_contains "stage-worker denies nested subagents" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'action: subagent'
 assert_contains "stage-worker documents parallel audit read-only rule" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'Parallel audit mode'
 assert_contains "stage-worker denies pytest shell execution" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'resource: "*pytest*"'
+assert_contains "stage-worker denies bun test shell execution" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'resource: "*bun* test*"'
+assert_contains "stage-worker denies go test shell execution" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'resource: "*go test*"'
+assert_contains "stage-worker denies cargo test shell execution" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'resource: "*cargo test*"'
+assert_contains "stage-worker denies Django manage.py test shell execution" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'resource: "*manage.py test*"'
 first_reviewer="$(ls "$repo/.opencode/agents"/reviewer-*.md | head -n 1)"
 assert_contains "reviewer restricts shell to read-only git" "$(cat "$first_reviewer")" 'resource: "git rev-parse*"'
 assert_not_contains "reviewer does not allow unrestricted shell" "$(awk '/action: shell/{getline; r=$0; getline; print r, $0}' "$first_reviewer")" 'resource: "*"     effect: allow'
