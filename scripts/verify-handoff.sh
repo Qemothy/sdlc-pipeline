@@ -155,8 +155,7 @@ elif [ "$want_head" != "$head" ]; then
 fi
 
 # Every mandatory gate is pass; the optional stages are pass or a reasoned
-# skip. A preview skip is only the docs-only marker. A skipped mandatory gate
-# (an edited ledger) is not a certification.
+# skip. A skipped mandatory gate (an edited ledger) is not a certification.
 mandatory_gates="$(jq -cn --argjson c "$audit_mandatory" '["intake","plan","implement","check","test","review","pr"] + $c')"
 optional_gates="$(jq -cn --argjson c "$audit_optional" '["preview","smoke"] + $c')"
 not_passed="$(jq -r --argjson m "$mandatory_gates" '

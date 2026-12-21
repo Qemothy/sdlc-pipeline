@@ -8,7 +8,8 @@ disable-model-invocation: true
 
 Deep stage. Scope is the diff: skip nothing it touches, audit nothing outside.
 Skip (`skip --reason "no routes, auth, PII, secrets, uploads, or webhooks"`)
-when the diff touches none of those surfaces.
+when the diff touches none of those surfaces (the default security audit is
+blocking but non-mandatory, so this skip requires a reason).
 
 ## 1. Authz matrix
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Verifies the review gate: one report per configured family, all certifying
-# the same reviewed head and the same round, and any later commit in the delta
+# Verifies the review gate: at least .models.minReviewers configured families
+# report at the same reviewed head and round, and any later commit in the delta
 # touching no source code (docs, evidence, tests, and test config are allowed).
 # A round carried across a clean rebase records its new head as rebasedTo.
 #
@@ -214,6 +214,12 @@ if [ "${#heads[@]}" -lt "$min_reviewers" ]; then
     echo "review-gate: missing $m" >&2
   done
   exit 1
+fi
+if [ "${#missing_families[@]}" -gt 0 ]; then
+  echo "review-gate: proceeding with ${#heads[@]} of ${#families[@]} configured families (minReviewers=$min_reviewers); missing:" >&2
+  for m in "${missing_families[@]}"; do
+    echo "review-gate: missing $m" >&2
+  done
 fi
 
 for reported_head in "${heads[@]}"; do

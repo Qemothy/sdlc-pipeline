@@ -17,10 +17,10 @@ enforcer path does not exist, or is not referenced by a test in `tests/`, fails.
 | Preview Core Web Vitals thresholds | `scripts/lighthouse-check.sh` | LCP ≤ 2500 ms, INP ≤ 200 ms, CLS ≤ 0.1 |
 | Preview health identity (`env`, `head`, `seedMarker`, `providerModes`) | `scripts/check-preview-health.sh` | head must match the ticket head |
 | Performance sample artifact is complete and honest | `scripts/check-perf-sample.sh` | ≥5 alternating runs, medians, limiter, verdict |
-| Mandatory gates cannot be skipped; a preview skip is docs-only or profile/tier none | `scripts/gate.sh` | blocked, never skipped; profile defaults disable inapplicable stages with a recorded reason |
+| Mandatory gates cannot be skipped; every skip needs a reason | `scripts/gate.sh` | blocked, never skipped; profile defaults disable inapplicable stages with a recorded reason |
 | Gates are stamped with real clock, head and artifacts | `scripts/gate.sh` | never typed by hand |
-| Handoff re-verifies gates, deltas, rulings, scans and screenshots | `scripts/verify-handoff.sh` | no override |
-| Every blocking review finding has a repro; all configured reviewer families name the head | `scripts/verify-reviews.sh` | blocking row without Repro fails; families come from manifest/resolved config |
+| Handoff re-verifies gates, deltas, scans and screenshots | `scripts/verify-handoff.sh` | no override |
+| Every blocking review finding has a repro; at least `minReviewers` configured reviewer families name the head | `scripts/verify-reviews.sh` | blocking row without Repro fails; all configured families are dispatched, missing families are reported |
 | Every AC in the ticket appears in the test report | `scripts/ac-trace.sh` | reads the ticket via the adapter |
 | Skill frontmatter, size, gate call, script/contract references exist | `scripts/lint-skills.sh` | pipeline repo CI |
 | Pipeline docs/scripts references resolve; no consumer leaks | `scripts/doc-check.sh` | pipeline repo CI |

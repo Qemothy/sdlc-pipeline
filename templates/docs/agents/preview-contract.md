@@ -14,8 +14,10 @@ part of the contract: a leaked preview is a failure.
 
 Logical check names live in `.agents/sdlc.json` `.environment.checks`, mapped
 to provider names through `environment.checkMap`. Every required check must
-reach `success` at the ticket head; an intended docs-only change is the sole
-other case (`environment.docsOnlyCheck` succeeds, stage records `skip`).
+reach `success` at the ticket head; an intended docs-only change is the normal
+exception (`environment.docsOnlyCheck` succeeds, stage records `skip`). The
+preview stage may also record a reasoned `skip` for changes with no
+user-visible UI or HTTP surface, or profiles/tiers without previews.
 
 ## Interaction performance evidence
 

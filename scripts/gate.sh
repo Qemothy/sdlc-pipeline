@@ -66,9 +66,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# A mandatory gate is never skipped: an honest stop is `blocked`. Only the
-# optional stages, non-mandatory (or disabled) audits, and a preview on an
-# intended docs-only change, may record `skip`, and always with a reason.
+# A mandatory gate is never skipped: an honest stop is `blocked`. Only optional
+# stages, non-mandatory (or disabled) audits, and preview/smoke may record
+# `skip`, and always with a reason.
 if [ "$status" = "skip" ]; then
   if [ -z "$reason" ]; then
     echo "gate: skip needs --reason" >&2

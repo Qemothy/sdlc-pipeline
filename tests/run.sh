@@ -118,19 +118,31 @@ assert_eq "gate pass is refused for a disabled gate" "$code" 1
 assert_contains "disabled gate refusal names the switch" "$out" ".gates.ux=false"
 
 repo="$(new_repo gate-mandatory)"
-(cd "$repo" && mkdir -p .agent/1/reports && printf 'report\n' > .agent/1/reports/security.md)
-(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 security skip --reason "not needed" >/dev/null 2>&1); code=$?
+(cd "$repo" && mkdir -p .agent/1/reports && printf 'report\n' > .agent/1/reports/intake.md)
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 intake skip --reason "not needed" >/dev/null 2>&1); code=$?
 assert_eq "gate refuses to skip a mandatory stage" "$code" 1
-out="$(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 security skip --reason "not needed" 2>&1 || true)"
+out="$(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 intake skip --reason "not needed" 2>&1 || true)"
 assert_contains "mandatory skip refusal names the gate" "$out" "mandatory gate"
-(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 security pass --artifact .agent/1/reports/security.md >/dev/null 2>&1); code=$?
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 intake pass --artifact .agent/1/reports/intake.md >/dev/null 2>&1); code=$?
 assert_eq "gate still passes a mandatory stage" "$code" 0
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 security skip --reason "no routes, auth, PII, secrets, uploads, or webhooks" >/dev/null 2>&1); code=$?
+assert_eq "gate allows a reasoned skip for the non-mandatory default security audit" "$code" 0
 (cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 preview skip --reason "docs-only change; preview checks skipped" >/dev/null 2>&1); code=$?
 assert_eq "gate allows a docs-only preview skip" "$code" 0
 (cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 preview skip --reason "backend-only change; no UI" >/dev/null 2>&1); code=$?
 assert_eq "gate allows a reasoned preview skip" "$code" 0
 (cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 preview skip >/dev/null 2>&1); code=$?
 assert_eq "gate refuses a preview skip without a reason" "$code" 1
+
+repo="$(new_repo gate-mandatory-audit)"
+(cd "$repo" && jq '.audits = [{"id":"security","skill":"sdlc-security","blocking":true,"mandatory":true}]' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+(cd "$repo" && mkdir -p .agent/1/reports && printf 'report\n' > .agent/1/reports/security.md)
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 security skip --reason "not needed" >/dev/null 2>&1); code=$?
+assert_eq "gate refuses to skip an explicitly mandatory audit" "$code" 1
+out="$(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 security skip --reason "not needed" 2>&1 || true)"
+assert_contains "mandatory audit skip refusal names the gate" "$out" "mandatory gate"
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 security pass --artifact .agent/1/reports/security.md >/dev/null 2>&1); code=$?
+assert_eq "gate passes an explicitly mandatory audit" "$code" 0
 
 # ---------- delta-classify ----------
 repo="$(new_repo delta)"
@@ -147,10 +159,10 @@ assert_eq "delta source" "$(cd "$repo" && delta_kind HEAD~1 HEAD)" "source"
 repo="$(new_repo handoff-skip)"
 mkdir -p "$repo/.agent/1/reports"
 (cd "$repo" && printf '{"status":"running","startedAt":"2026-01-01T00:00:00Z"}\n' > .agent/1/run.json)
-(cd "$repo" && printf '{"security":{"status":"skip","reason":"not needed","at":"2026-01-01T00:00:01Z"}}\n' > .agent/1/reports/gates.json)
+(cd "$repo" && printf '{"intake":{"status":"skip","reason":"not needed","at":"2026-01-01T00:00:01Z"}}\n' > .agent/1/reports/gates.json)
 out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-handoff.sh 1 2>&1 || true)"
 assert_contains "verify-handoff rejects a skipped mandatory gate" "$out" "mandatory gate not passed"
-assert_contains "verify-handoff names the skipped gate" "$out" "security: skip"
+assert_contains "verify-handoff names the skipped gate" "$out" "intake: skip"
 
 # ---------- perf sample ----------
 cat > "$tmp/perf-ok.json" <<'JSON'
@@ -738,7 +750,7 @@ repo="$(new_repo stage-worker-render)"
 assert_eq "render-agents creates stage-worker.md" "$( [ -f "$repo/.opencode/agents/stage-worker.md" ] && echo yes || echo no )" "yes"
 assert_contains "stage-worker uses configured stageWorker model" "$(cat "$repo/.opencode/agents/stage-worker.md")" "model: openrouter/test/worker"
 assert_contains "implementer allows stage-worker subagent" "$(cat "$repo/.opencode/agents/implementer.md")" 'resource: "stage-worker"'
-assert_contains "implementer renders default security audit" "$(cat "$repo/.opencode/agents/implementer.md")" '`security` (skill `sdlc-security`, mandatory, blocking)'
+assert_contains "implementer renders default security audit" "$(cat "$repo/.opencode/agents/implementer.md")" '`security` (skill `sdlc-security`, blocking)'
 assert_contains "implementer renders default adversarial audit" "$(cat "$repo/.opencode/agents/implementer.md")" '`adversarial` (skill `sdlc-adversarial`, blocking)'
 assert_contains "implementer renders default ux audit" "$(cat "$repo/.opencode/agents/implementer.md")" '`ux` (skill `sdlc-ux`, blocking)'
 assert_contains "implementer renders default code-simplification audit" "$(cat "$repo/.opencode/agents/implementer.md")" '`code-simplification` (skill `sdlc-code-simplification`, blocking)'
