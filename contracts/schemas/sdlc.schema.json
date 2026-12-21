@@ -193,6 +193,8 @@
         "orchestrator": { "type": "string", "minLength": 1 },
         "planner": { "type": "string", "minLength": 1 },
         "implementer": { "type": "string", "minLength": 1 },
+        "stageWorker": { "type": "string", "minLength": 1 },
+        "arbiter": { "type": "string", "minLength": 1 },
         "minReviewers": { "type": "integer", "minimum": 1, "default": 2 },
         "reviewers": {
           "oneOf": [
