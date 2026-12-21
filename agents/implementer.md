@@ -24,6 +24,9 @@ permissions:
   - action: subagent
     resource: "stage-worker"
     effect: allow
+  - action: subagent
+    resource: "review-arbiter"
+    effect: allow
 {{REVIEWER_SUBAGENTS}}
   - action: skill
     resource: "*"

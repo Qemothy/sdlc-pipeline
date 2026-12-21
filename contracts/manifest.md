@@ -82,11 +82,13 @@ one). Fields below are the reference; `sdlc doctor` rejects unknown keys.
   skill-free).
 - `audits` — modular list of parallel read-only audit stages (`{id, skill?, instructions?, enabled?, blocking?, mandatory?, description?}`), each run as an independent `stage-worker` subagent. Defaults to four built-in audits (`security`, `adversarial`, `ux`, `code-simplification`). Overriding `audits` in `.agents/sdlc.json` replaces the list, so any built-in audit (including `security`) can be removed, disabled (`enabled: false`), or switched to advisory (`blocking: false`), and new audits can be added by defining an entry plus either a `skill` name or a repo-relative Markdown `instructions` file. `id` must match `^[a-z0-9][a-z0-9-]*$` and must not collide with the 9 core non-audit stages (`intake`, `plan`, `implement`, `check`, `test`, `review`, `preview`, `smoke`, `pr`). `blocking` defaults to `true` (`pass` or reasoned `skip` required at handoff; `false` is advisory and allows `fail` at handoff). `mandatory` defaults to `false` (`true` forbids `skip`, as used by default for `security`).
 - `models` — per-role OpenCode model IDs. `stageWorker` optionally sets the
-  `stage-worker` subagent model (defaults to `implementer`). `reviewers` is a
+  `stage-worker` subagent model (defaults to `implementer`). `arbiter`
+  optionally sets the `review-arbiter` subagent model (defaults to the first
+  configured reviewer model; must differ from `implementer`). `reviewers` is a
   list of `{name, model}` entries or a legacy object map; `minReviewers`
   defaults to 2. Doctor enforces presence, distinct reviewer models, distinct
-  provider families and that no reviewer shares the implementer model.
-  `sdlc render-agents` writes `.opencode/agents/*.md` from pipeline templates
-  and these values.
+  provider families and that no reviewer or arbiter shares the implementer
+  model. `sdlc render-agents` writes `.opencode/agents/*.md` from pipeline
+  templates and these values.
 
 Credentials never belong in this file.
