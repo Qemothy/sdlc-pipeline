@@ -22,7 +22,7 @@ while [ $# -gt 0 ]; do
 done
 
 issue="${1:-}"
-reason="${2:-aborted by the orchestrator}"
+reason="${2:-aborted by sdlc-agent}"
 case "$issue" in
   '' | */* | *' '*) usage ;;
 esac

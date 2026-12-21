@@ -148,8 +148,8 @@ only.
 
 | Capability | When missing |
 | --- | --- |
-| `tickets.claim` | The orchestrator's local run lock (`.agent/<id>/run.json`, `session-id`) is authoritative; never run two agents on one ticket. |
-| `tickets.dependencies` / `blocked_by` | The planner agent's graph is authoritative; the ticket body's `Blocked by:` declaration is recorded by the planner. |
+| `tickets.claim` | The `sdlc-agent`'s local run lock (`.agent/<id>/run.json`, `session-id`) is authoritative; never run two agents on one ticket. |
+| `tickets.dependencies` / `blocked_by` | The `batch-dependency-resolver` agent's graph is authoritative; the ticket body's `Blocked by:` declaration is recorded by the resolver. |
 | `tickets.comment` / `tickets.label` | Required — a tracker without them cannot run the pipeline. |
 | `codehost.pr.retarget` | Required for stacked batches; a consumer that refuses it cannot stack children. |
 | `codehost.pr.label` | `flag-for-human` governance prints the label to apply manually when the adapter lacks `pr.label`. |

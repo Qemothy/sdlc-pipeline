@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deterministic guards for a planner-produced batch graph.
+# Deterministic guards for a batch-dependency-resolver-produced batch graph.
 #
 # Usage: validate-batch-plan.sh <plan.json>
 # Exit: 0 valid, 1 refused, 2 tooling error.

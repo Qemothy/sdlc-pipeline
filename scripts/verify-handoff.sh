@@ -120,7 +120,7 @@ elif ! closing_pattern="$(sdlc_manifest_get ".tickets.closingPattern" 'closes[[:
 fi
 
 # A smoke report is a map to screenshots. A named file that does not exist is a
-# claim the orchestrator cannot show the human.
+# claim sdlc-agent cannot show the human.
 missing_shots=""
 while IFS= read -r report; do
   [ -n "$report" ] && [ -f "$report" ] || continue

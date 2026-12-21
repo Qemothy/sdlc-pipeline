@@ -89,10 +89,11 @@ for dir in "$root"/skills/*/; do
     [ -f "$root/contracts/$ref" ] || err "skills/$name: references missing contracts/$ref"
   done < <(grep -oE '\.agents/pipeline/contracts/[A-Za-z0-9._-]+' "$skill" | sed 's#.*/##' | sort -u || true)
 
-  # Cross-references to skills that do not exist.
+  # Cross-references to skills that do not exist (agent template names such as
+  # `sdlc-agent` share the sdlc- prefix but are not skills).
   while IFS= read -r ref; do
     [ -n "$ref" ] || continue
-    [ -d "$root/skills/$ref" ] || err "skills/$name: references missing skill '$ref'"
+    [ -d "$root/skills/$ref" ] || [ -f "$root/agents/$ref.md" ] || err "skills/$name: references missing skill '$ref'"
   done < <(grep -oE '`sdlc-[a-z-]+`' "$skill" | tr -d '`' | sort -u || true)
 done
 

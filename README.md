@@ -68,8 +68,8 @@ OpenCode discovers the pipeline skills through the project `opencode.json`:
 ```
 
 Avoid name collisions with repository skills: every pipeline skill carries the
-`sdlc-` prefix. Add repository skills the
-implementer agent may load via `agents.extraSkills` in the manifest.
+`sdlc-` prefix. Add repository skills the rendered agents may load via
+`agents.extraSkills` in the manifest.
 
 ## Consumer quickstart
 
@@ -90,7 +90,7 @@ implementer agent may load via `agents.extraSkills` in the manifest.
    .agents/pipeline/bin/sdlc doctor
    ```
 
-6. Coordinate with a batch: `opencode run --agent orchestrator "develop 12 14"`.
+6. Coordinate with a batch: `opencode run --agent sdlc-agent "develop 12 14"`.
 
 ## Capabilities
 

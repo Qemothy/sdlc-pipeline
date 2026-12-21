@@ -203,6 +203,16 @@ mkdir -p "$repo/.agents/adapters" "$repo/docs/agents" "$repo/.opencode"
 cp -a "$pipeline/conformance/fixtures/adapters/." "$repo/.agents/adapters/"
 (cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null)
 assert_eq "render-agents emits three reviewer files from one template" "$(ls "$repo/.opencode/agents"/reviewer-*.md 2>/dev/null | wc -l | tr -d ' ')" "3"
+# Renamed legacy agent files are flagged by --check and removed by render-agents
+printf 'legacy\n' > "$repo/.opencode/agents/orchestrator.md"
+printf 'legacy\n' > "$repo/.opencode/agents/planner.md"
+out="$(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents --check 2>&1)"; code=$?
+assert_eq "render-agents --check flags legacy agent files" "$code" 1
+assert_contains "render-agents --check names legacy orchestrator file" "$out" "orchestrator.md"
+out="$(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents 2>&1)"; code=$?
+assert_eq "render-agents removes legacy agent files and exits 0" "$code" 0
+assert_eq "render-agents removes legacy orchestrator agent" "$( [ -f "$repo/.opencode/agents/orchestrator.md" ] && echo yes || echo no )" "no"
+assert_eq "render-agents removes legacy planner agent" "$( [ -f "$repo/.opencode/agents/planner.md" ] && echo yes || echo no )" "no"
 # The example manifest names `bun`; stub it so the test does not depend on the host PATH.
 stubbin="$repo/.stubbin"; mkdir -p "$stubbin"
 printf '#!/bin/sh\nexit 0\n' > "$stubbin/bun"; chmod +x "$stubbin/bun"
@@ -863,6 +873,14 @@ assert_contains "implementer renders default ux audit" "$(cat "$repo/.opencode/a
 assert_contains "implementer renders default code-simplification audit" "$(cat "$repo/.opencode/agents/implementer.md")" '`code-simplification` (skill `sdlc-code-simplification`, blocking)'
 assert_contains "stage-worker denies nested subagents" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'action: subagent'
 assert_contains "stage-worker documents parallel audit read-only rule" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'Parallel audit mode'
+assert_contains "stage-worker denies pytest shell execution" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'resource: "*pytest*"'
+assert_contains "stage-worker denies bun test shell execution" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'resource: "*bun* test*"'
+assert_contains "stage-worker denies go test shell execution" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'resource: "*go test*"'
+assert_contains "stage-worker denies cargo test shell execution" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'resource: "*cargo test*"'
+assert_contains "stage-worker denies Django manage.py test shell execution" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'resource: "*manage.py test*"'
+first_reviewer="$(ls "$repo/.opencode/agents"/reviewer-*.md | head -n 1)"
+assert_contains "reviewer restricts shell to read-only git" "$(cat "$first_reviewer")" 'resource: "git rev-parse*"'
+assert_not_contains "reviewer does not allow unrestricted shell" "$(awk '/action: shell/{getline; r=$0; getline; print r, $0}' "$first_reviewer")" 'resource: "*"     effect: allow'
 
 # gate.sh handles concurrent writes without losing gate entries
 repo="$(new_repo gate-concurrent)"
@@ -947,8 +965,8 @@ assert_eq "render-agents creates review-arbiter.md" "$( [ -f "$repo/.opencode/ag
 assert_contains "review-arbiter falls back to first reviewer model" "$(cat "$repo/.opencode/agents/review-arbiter.md")" "model: $first_reviewer_model"
 assert_contains "implementer allows review-arbiter subagent" "$(cat "$repo/.opencode/agents/implementer.md")" 'resource: "review-arbiter"'
 assert_contains "review-arbiter denies nested subagents" "$(cat "$repo/.opencode/agents/review-arbiter.md")" 'action: subagent'
-(cd "$repo" && jq '.models.planner = "openrouter/test/planner-only"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
-assert_contains "review-arbiter prefers an independent planner model" "$(cat "$repo/.opencode/agents/review-arbiter.md")" "model: openrouter/test/planner-only"
+(cd "$repo" && jq '.models.batchDependencyResolver = "openrouter/test/resolver-only"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+assert_contains "review-arbiter prefers an independent batchDependencyResolver model" "$(cat "$repo/.opencode/agents/review-arbiter.md")" "model: openrouter/test/resolver-only"
 (cd "$repo" && jq '.models.arbiter = "openrouter/test/arbiter"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
 assert_contains "review-arbiter uses configured models.arbiter" "$(cat "$repo/.opencode/agents/review-arbiter.md")" "model: openrouter/test/arbiter"
 impl_model="$(jq -r '.models.implementer' "$repo/.agents/sdlc.json")"
@@ -988,10 +1006,16 @@ chmod +x "$repo/.agents/checks/envcheck"
 (cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc check run --stage full --base HEAD --head HEAD --only envcheck >/dev/null 2>&1); code=$?
 assert_eq "sdlc check run sources .runtime/env.sh" "$code" 0
 
-# orchestrator subagent permission + baseline.sh (orchestrator & standalone) + launch-ticket.sh
+# sdlc-agent visibility, subagent permissions, and dedicated implementation-planner + baseline.sh
 repo="$(new_repo orch-baseline)"
-(cd "$repo" && jq '.commands.unit = "true"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
-assert_contains "orchestrator allows implementer subagent" "$(cat "$repo/.opencode/agents/orchestrator.md")" 'resource: "implementer"'
+(cd "$repo" && jq '.commands.unit = "true" | .models.implementationPlanner = "openrouter/test/plan-strong"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+assert_contains "sdlc-agent is primary mode" "$(cat "$repo/.opencode/agents/sdlc-agent.md")" 'mode: primary'
+assert_contains "sdlc-agent allows implementer subagent" "$(cat "$repo/.opencode/agents/sdlc-agent.md")" 'resource: "implementer"'
+assert_contains "sdlc-agent allows batch-dependency-resolver subagent" "$(cat "$repo/.opencode/agents/sdlc-agent.md")" 'resource: "batch-dependency-resolver"'
+assert_contains "implementer is hidden subagent mode" "$(cat "$repo/.opencode/agents/implementer.md")" 'mode: subagent'
+assert_contains "implementer allows implementation-planner subagent" "$(cat "$repo/.opencode/agents/implementer.md")" 'resource: "implementation-planner"'
+assert_contains "implementation-planner uses models.implementationPlanner" "$(cat "$repo/.opencode/agents/implementation-planner.md")" 'model: openrouter/test/plan-strong'
+assert_contains "batch-dependency-resolver is subagent mode" "$(cat "$repo/.opencode/agents/batch-dependency-resolver.md")" 'mode: subagent'
 out="$(cd "$repo" && bash .agents/pipeline/scripts/baseline.sh 2>&1)"; code=$?
 assert_eq "baseline.sh without issue exits 0 on green unit command" "$code" 0
 assert_eq "baseline.sh without issue writes .agent/baseline.json" "$(jq -r '.green' "$repo/.agent/baseline.json")" "true"

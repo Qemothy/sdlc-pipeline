@@ -95,7 +95,7 @@ boundaries from `.domain.isolation`; "None — isolation=none" when none)
 - <assumption, how it was resolved>
 
 ## Stack
-- Parent: #<n> (`<branch>` at `<head>`), verified by the orchestrator.
+- Parent: #<n> (`<branch>` at `<head>`), verified by `sdlc-agent`.
 - Base: `origin/<baseBranch>` or `<branch>@<head>`.
 - Merge after: #<n> (none for a root).
 

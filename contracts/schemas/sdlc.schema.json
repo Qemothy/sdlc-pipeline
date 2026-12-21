@@ -202,10 +202,11 @@
     },
     "models": {
       "type": "object",
-      "required": ["orchestrator", "implementer", "reviewers"],
+      "required": ["sdlcAgent", "implementer", "reviewers"],
       "properties": {
-        "orchestrator": { "type": "string", "minLength": 1 },
-        "planner": { "type": "string", "minLength": 1 },
+        "sdlcAgent": { "type": "string", "minLength": 1 },
+        "batchDependencyResolver": { "type": "string", "minLength": 1 },
+        "implementationPlanner": { "type": "string", "minLength": 1 },
         "implementer": { "type": "string", "minLength": 1 },
         "stageWorker": { "type": "string", "minLength": 1 },
         "arbiter": { "type": "string", "minLength": 1 },
