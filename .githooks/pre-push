@@ -2,5 +2,8 @@
 # Pre-push gate for the pipeline repository: run the same aggregate self-check
 # as CI before the refs leave the machine. Bypass once with `git push --no-verify`.
 set -euo pipefail
-root="$(git rev-parse --show-toplevel)"
+# Git exports repository-location variables to hooks; clear them so fixture
+# tests in check.sh create throwaway repos instead of writing to this one.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_PREFIX
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 exec bash "$root/bin/check.sh"

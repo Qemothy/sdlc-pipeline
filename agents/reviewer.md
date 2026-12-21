@@ -42,7 +42,7 @@ what a reasonable user would expect. Before recording a finding, check it
 against the callers, guards and tests that reach the changed code, and drop it
 if they rule it out. Zero findings is a valid result; do not invent one.
 
-**Round 2+ (`Mode: fix-verify`).** When `review-package.md` declares
+**Delta rounds (`Mode: fix-verify`).** When `review-package.md` declares
 `**Mode:** fix-verify`, the package and `review.diff` contain only the fix
 delta since the prior reviewed head plus the prior round's blocking findings.
 Judge strictly two things: (1) is every prior blocking finding resolved, and

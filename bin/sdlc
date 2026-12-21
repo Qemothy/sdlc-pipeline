@@ -478,6 +478,7 @@ doctor_probe_models() {
       .models.orchestrator,
       .models.planner,
       .models.implementer,
+      .models.stageWorker,
       (.models.reviewerList[]?.model)
     ] | map(select(type == "string" and length > 0)) | unique | .[]
   ')"
@@ -490,7 +491,7 @@ doctor_probe_models() {
     timeout 45 "$opencode_bin" run --model "$m" --auto --format json       "Use the shell tool to run: echo SDLC_PROBE_OK. Then reply OK."       >"$out_file" 2>"$err_file" </dev/null
     code=$?
     set -e
-    if [ "$code" -eq 0 ] && grep -q '"type":"tool_use"' "$out_file" && grep -q 'SDLC_PROBE_OK' "$out_file"; then
+    if [ "$code" -eq 0 ] && grep -Eq '"type"[[:space:]]*:[[:space:]]*"tool_use"' "$out_file" && grep -q 'SDLC_PROBE_OK' "$out_file"; then
       echo "model: $m (tool-call ok)"
     else
       local detail
@@ -523,14 +524,14 @@ doctor() {
 
   local unknown
   unknown="$(jq -r '
-    def allowed($obj; $keys): ($obj == null) or (($obj | type == "object") and (($obj | keys) | all(. as $k | $keys | index($k))));
+    def allowed($obj; $allowed_keys): ($obj == null) or (($obj | type == "object") and (($obj | keys) | all(. as $k | $allowed_keys | index($k))));
     [
       (if (allowed(.docs; ["agents","specs","glossary","adrs","prTemplate"])) then empty else "docs" end),
       (if (allowed(.gates; ["ux","smoke","e2e","adversarial","coverage","reviewRounds"])) then empty else "gates" end),
       (if (allowed(.tickets; ["readyLabel","needsInfoLabel","closingPattern"])) then empty else "tickets" end),
       (if (allowed(.environment; ["tier","checks","docsOnlyCheck","urlPattern","checkMap","teardownOnFinish"])) then empty else "environment" end),
       (if (allowed(.quality; ["allowlistFile","coverageScript","protectedFiles","agentProtectedPaths","performance","strictTypeScript","semgrepConfig","allowedSuppressions"])) then empty else "quality" end),
-      (if (allowed(.models; ["orchestrator","planner","implementer","reviewers","minReviewers"])) then empty else "models" end),
+      (if (allowed(.models; ["orchestrator","planner","implementer","stageWorker","reviewers","minReviewers"])) then empty else "models" end),
       (if (allowed(.stack; ["packs"])) then empty else "stack" end),
       (if (allowed(.domain; ["isolation","roles"])) then empty else "domain" end),
       (if (allowed(.governance; ["ruleEdits","rulesLabel"])) then empty else "governance" end),
@@ -763,7 +764,7 @@ doctor() {
 
   if [ -f "$root/opencode.json" ]; then
     if ! jq -e '(.skills | type) == "array" and (.skills | index(".agents/pipeline/skills") != null)' "$root/opencode.json" >/dev/null 2>&1; then
-      echo "doctor: opencode.json must list ".agents/pipeline/skills" in .skills" >&2
+      echo 'doctor: opencode.json must list ".agents/pipeline/skills" in .skills' >&2
       failed=1
     fi
   fi

@@ -26,10 +26,10 @@ jq '.rounds[-1] | {round, base, head}' .agent/<issue>/reviews.json
 ```
 
 The package diffs against the predecessor's head for a stacked ticket, else the
-merge-base with the default branch. On Round 2+ after a closed `fail` round,
-`review-package.sh` automatically switches to `Mode: fix-verify`, scoping
-`review-package.md` and `review.diff` to the delta since the prior reviewed
-head plus the prior round's blocking findings (pass `--full` only when a full
+merge-base with the default branch. On a Round 3 `--fix-verify` or Rounds 4+
+`--extend` round, `review-package.sh` scopes `review-package.md` and
+`review.diff` to `Mode: fix-verify` — the delta since the prior reviewed head
+plus the prior round's blocking findings (pass `--full` only when a full
 re-audit is explicitly required). Set `run.json.head` to `$HEAD`. Round 3
 `--fix-verify`; later rounds `--extend --reason … --resolves
 <family:id>=<commit>`; close a fail with `--blocking <family:id>=<paths>`.

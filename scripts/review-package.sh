@@ -4,11 +4,11 @@
 # (and the ticket/spec), not the implementer's own test/adversarial reports, so
 # their judgement stays independent.
 #
-# Round 1 (or --full) diffs from the merge-base (or predecessor head) to HEAD.
-# Round 2+ after a closed fail round automatically scopes the package and
-# review.diff to the fix delta since the prior reviewed head (Mode: fix-verify),
-# listing the prior round's blocking findings so reviewers verify fixes and
-# check for regressions without re-auditing untouched lines.
+# Full rounds (initial rounds, or --full) diff from the merge-base (or
+# predecessor head) to HEAD. A fix-verify or extend round scopes the package
+# and review.diff to the fix delta since the prior reviewed head (Mode:
+# fix-verify), listing the prior round's blocking findings so reviewers verify
+# fixes and check for regressions without re-auditing untouched lines.
 #
 # Usage: review-package.sh <issue> <head> [<base>] [--full]
 set -euo pipefail
@@ -56,26 +56,32 @@ prev_head=""
 prior_blocking=""
 
 if [ "$force_full" -eq 0 ] && [ -f "$dir/reviews.json" ]; then
-  prev_json="$(jq -c '
-    if (.rounds | length) == 0 then null
-    elif (.rounds[-1].status // "") == "open" then
-      (if (.rounds | length) >= 2 then .rounds[-2] else null end)
-    else .rounds[-1]
-    end
-  ' "$dir/reviews.json" 2>/dev/null || echo "null")"
-  if [ "$prev_json" != "null" ] && [ -n "$prev_json" ]; then
-    prev_status="$(printf '%s' "$prev_json" | jq -r '.status // empty')"
-    cand_head="$(printf '%s' "$prev_json" | jq -r '.rebasedTo // .head // empty')"
-    if [ "$prev_status" = "fail" ] && [ -n "$cand_head" ] && [ "$cand_head" != "$head" ] \
-       && git merge-base --is-ancestor "$cand_head" "$head" 2>/dev/null; then
-      mode="fix-verify"
-      diff_base="$cand_head"
-      prev_head="$cand_head"
-      prev_round="$(printf '%s' "$prev_json" | jq -r '.round // empty')"
-      prior_blocking="$(printf '%s' "$prev_json" | jq -r '
-        (.blocking // [])[]? |
-        "- `" + (.id // "?") + "` — " + ((.paths // []) | join(", "))
-      ')"
+  head_sha="$(git rev-parse --verify "${head}^{commit}" 2>/dev/null || printf '%s' "$head")"
+  rounds_count="$(jq -r '(.rounds // []) | length' "$dir/reviews.json" 2>/dev/null || echo 0)"
+  if [ "$rounds_count" -ge 2 ]; then
+    cur_json="$(jq -c '.rounds[-1] // null' "$dir/reviews.json" 2>/dev/null || echo "null")"
+    cur_status="$(printf '%s' "$cur_json" | jq -r '.status // empty' 2>/dev/null || true)"
+    cur_kind="$(printf '%s' "$cur_json" | jq -r '.kind // empty' 2>/dev/null || true)"
+    cur_head="$(printf '%s' "$cur_json" | jq -r '.head // empty' 2>/dev/null || true)"
+    if [ "$cur_status" = "open" ] && { [ "$cur_kind" = "fix-verify" ] || [ "$cur_kind" = "extend" ]; } \
+       && [ "$cur_head" = "$head_sha" ]; then
+      prev_json="$(jq -c '.rounds[-2] // null' "$dir/reviews.json" 2>/dev/null || echo "null")"
+      prev_status="$(printf '%s' "$prev_json" | jq -r '.status // empty' 2>/dev/null || true)"
+      cand_head="$(printf '%s' "$prev_json" | jq -r '.rebasedTo // .head // empty' 2>/dev/null || true)"
+      if [ "$prev_status" = "fail" ] && [ -n "$cand_head" ] && [ "$cand_head" != "$head_sha" ] \
+         && git merge-base --is-ancestor "$cand_head" "$head_sha" 2>/dev/null; then
+        mode="fix-verify"
+        diff_base="$cand_head"
+        prev_head="$cand_head"
+        prev_round="$(printf '%s' "$prev_json" | jq -r '.round // empty')"
+        prior_blocking="$(printf '%s' "$prev_json" | jq -r '
+          (.blocking // [])[]? |
+          "- `" + (.id // "?") + "` — " + (
+            if ((.files // []) | length) > 0 then ((.files // []) | join(", "))
+            else "(no paths recorded)"
+            end)
+        ')"
+      fi
     fi
   fi
 fi

@@ -23,7 +23,7 @@ new_repo() {
   local dir="$tmp/$1"
   rm -rf "$dir"
   mkdir -p "$dir/.agents"
-  git -C "$dir" init -q
+  git -C "$dir" init -q -b main
   git -C "$dir" config user.email test@example.test
   git -C "$dir" config user.name Test
   ln -s "$pipeline" "$dir/.agents/pipeline"
@@ -201,23 +201,29 @@ assert_eq "doctor accepts example manifest" "$code" 0
 (cd "$repo" && jq '.gatse = {}' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
 out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
 assert_contains "doctor rejects unknown/typo manifest key" "$out" "unknown or misspelled manifest key"
+(cd "$repo" && jq 'del(.gatse) | .models.bogus = "x"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "doctor rejects unknown nested manifest key" "$out" "unknown or misspelled manifest key"
+(cd "$repo" && jq 'del(.gatse) | del(.models.bogus)' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
 
 # doctor validates opencode.json skills entry when present and probes models with --probe-models
-(cd "$repo" && jq 'del(.gatse)' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
 printf '{"skills":[]}\n' > "$repo/opencode.json"
 out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
 assert_contains "doctor rejects opencode.json missing pipeline skills" "$out" "opencode.json must list"
 printf '{"skills":[".agents/pipeline/skills"]}\n' > "$repo/opencode.json"
+(cd "$repo" && jq '.models.stageWorker = "openrouter/test/worker"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null)
+log="$tmp/opencode-probe.log"; rm -f "$log"
 cat > "$stubbin/opencode" <<'STUB'
 #!/bin/sh
-printf '{"type":"tool_use","part":{"state":{"output":"SDLC_PROBE_OK"}}}
-'
+printf '%s\n' "$*" >> "$OPENCODE_LOG"
+printf '{"type":"tool_use","part":{"state":{"output":"SDLC_PROBE_OK"}}}\n'
 exit 0
 STUB
 chmod +x "$stubbin/opencode"
-out="$(cd "$repo" && PATH="$stubbin:$PATH" OPENCODE="$stubbin/opencode" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor --probe-models 2>&1)"; code=$?
+out="$(cd "$repo" && PATH="$stubbin:$PATH" OPENCODE="$stubbin/opencode" OPENCODE_LOG="$log" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor --probe-models 2>&1)"; code=$?
 assert_eq "doctor --probe-models passes when stub opencode returns tool_use" "$code" 0
 assert_contains "doctor --probe-models logs probed models" "$out" "(tool-call ok)"
+assert_contains "doctor --probe-models covers stageWorker model" "$(cat "$log")" "openrouter/test/worker"
 cat > "$stubbin/opencode" <<'STUB'
 #!/bin/sh
 printf '{"error":{"message":"Function tools with reasoning_effort are not supported"}}
@@ -387,7 +393,7 @@ new_stack_repo() {
   rm -rf "$dir"
   mkdir -p "$dir/.agents" "$dir/.opencode"
   cp -a "$pipeline/conformance/fixtures/stacks/$fixture/." "$dir/"
-  git -C "$dir" init -q
+  git -C "$dir" init -q -b main
   git -C "$dir" config user.email test@example.test
   git -C "$dir" config user.name Test
   ln -s "$pipeline" "$dir/.agents/pipeline"
@@ -643,34 +649,42 @@ for pack in "$pipeline"/packs/*/pack.json; do
 done
 assert_eq "every stack pack points at an existing fixture repo" "$missing_fixtures" ""
 
-# review-package.sh: Round 1 is full, Round 2+ after a closed fail round is fix-verify delta
+# review-package.sh: initial rounds are full, fix-verify/extend rounds use prior-head delta
 repo="$(new_repo review-pkg-delta)"
 (cd "$repo" && git checkout -q -b feat/r1 && mkdir -p src && printf 'a1\n' > src/a.txt && printf 'b1\n' > src/b.txt && git add src && git commit -q -m "r1 changes")
 r1_head="$(git -C "$repo" rev-parse HEAD)"
 (cd "$repo" && bash .agents/pipeline/scripts/review-package.sh 1 "$r1_head" >/dev/null 2>&1)
 assert_contains "review-package round 1 uses full mode" "$(cat "$repo/.agent/1/review-package.md")" "**Mode:** full"
 assert_contains "review-package round 1 diff includes a.txt" "$(cat "$repo/.agent/1/review.diff")" "src/a.txt"
-# Simulate round 1 closed fail with a blocking finding, then a fix commit touching only b.txt
-(cd "$repo" && mkdir -p .agent/1/reports && jq -n --arg h "$r1_head" '{issue:"1",rounds:[{round:1,head:$h,status:"fail",blocking:[{id:"terra:1",paths:["src/b.txt"]}]}]}' > .agent/1/reviews.json)
+# Round 1 closes fail, then an ordinary Round 2 starts at a fix head: still full
+(cd "$repo" && mkdir -p .agent/1/reports && jq -n --arg h "$r1_head" '{issue:"1",rounds:[{round:1,kind:"initial",head:$h,status:"fail",blocking:[{id:"terra:1",files:["src/b.txt"]}]}]}' > .agent/1/reviews.json)
 (cd "$repo" && printf 'b2\n' > src/b.txt && git add src/b.txt && git commit -q -m "r2 fix")
 r2_head="$(git -C "$repo" rev-parse HEAD)"
-(cd "$repo" && bash .agents/pipeline/scripts/review-package.sh 1 "$r2_head" >/dev/null 2>&1)
-assert_contains "review-package round 2 uses fix-verify mode" "$(cat "$repo/.agent/1/review-package.md")" "**Mode:** fix-verify"
-assert_contains "review-package round 2 lists prior blocking finding" "$(cat "$repo/.agent/1/review-package.md")" "terra:1"
-assert_contains "review-package round 2 delta diff includes b.txt" "$(cat "$repo/.agent/1/review.diff")" "src/b.txt"
+(cd "$repo" && jq --arg h "$r2_head" '.rounds += [{round:2,kind:"initial",head:$h,status:"open"}]' .agent/1/reviews.json > .agent/1/reviews.tmp && mv .agent/1/reviews.tmp .agent/1/reviews.json && bash .agents/pipeline/scripts/review-package.sh 1 "$r2_head" >/dev/null 2>&1)
+assert_contains "review-package ordinary round 2 stays full" "$(cat "$repo/.agent/1/review-package.md")" "**Mode:** full"
+assert_contains "review-package ordinary round 2 full diff includes a.txt" "$(cat "$repo/.agent/1/review.diff")" "src/a.txt"
+# Round 2 closes fail, Round 3 fix-verify starts after a fix commit touching only b.txt
+(cd "$repo" && jq '.rounds[-1].status = "fail" | .rounds[-1].blocking = [{id:"terra:1",files:["src/b.txt"]}]' .agent/1/reviews.json > .agent/1/reviews.tmp && mv .agent/1/reviews.tmp .agent/1/reviews.json)
+(cd "$repo" && printf 'b3\n' > src/b.txt && git add src/b.txt && git commit -q -m "r3 fix")
+r3_head="$(git -C "$repo" rev-parse HEAD)"
+(cd "$repo" && jq --arg h "$r3_head" '.rounds += [{round:3,kind:"fix-verify",head:$h,status:"open"}]' .agent/1/reviews.json > .agent/1/reviews.tmp && mv .agent/1/reviews.tmp .agent/1/reviews.json && bash .agents/pipeline/scripts/review-package.sh 1 "$r3_head" >/dev/null 2>&1)
+assert_contains "review-package fix-verify round uses fix-verify mode" "$(cat "$repo/.agent/1/review-package.md")" "**Mode:** fix-verify"
+assert_contains "review-package fix-verify lists prior blocking id and file" "$(cat "$repo/.agent/1/review-package.md")" '- `terra:1` — src/b.txt'
+assert_contains "review-package fix-verify delta diff includes b.txt" "$(cat "$repo/.agent/1/review.diff")" "src/b.txt"
 if grep -q "src/a.txt" "$repo/.agent/1/review.diff"; then
-  fail=$((fail + 1)); echo "FAIL: review-package round 2 delta diff should exclude untouched a.txt"
+  fail=$((fail + 1)); echo "FAIL: review-package fix-verify delta diff should exclude untouched a.txt"
 else
-  pass=$((pass + 1)); echo "ok: review-package round 2 delta diff excludes untouched a.txt"
+  pass=$((pass + 1)); echo "ok: review-package fix-verify delta diff excludes untouched a.txt"
 fi
 # --full override still produces full package
-(cd "$repo" && bash .agents/pipeline/scripts/review-package.sh 1 "$r2_head" --full >/dev/null 2>&1)
+(cd "$repo" && bash .agents/pipeline/scripts/review-package.sh 1 "$r3_head" --full >/dev/null 2>&1)
 assert_contains "review-package --full forces full mode" "$(cat "$repo/.agent/1/review-package.md")" "**Mode:** full"
 
 # render-agents renders stage-worker and allows implementer to spawn it
 repo="$(new_repo stage-worker-render)"
-(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+(cd "$repo" && jq '.models.stageWorker = "openrouter/test/worker"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
 assert_eq "render-agents creates stage-worker.md" "$( [ -f "$repo/.opencode/agents/stage-worker.md" ] && echo yes || echo no )" "yes"
+assert_contains "stage-worker uses configured stageWorker model" "$(cat "$repo/.opencode/agents/stage-worker.md")" "model: openrouter/test/worker"
 assert_contains "implementer allows stage-worker subagent" "$(cat "$repo/.opencode/agents/implementer.md")" 'resource: "stage-worker"'
 assert_contains "stage-worker denies nested subagents" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'action: subagent'
 
