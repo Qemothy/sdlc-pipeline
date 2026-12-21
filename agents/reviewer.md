@@ -10,6 +10,9 @@ permissions:
   - action: edit
     resource: ".agent/**"
     effect: allow
+  - action: edit
+    resource: "**/.agent/**"
+    effect: allow
   - action: shell
     resource: "*"
     effect: deny
@@ -47,7 +50,9 @@ independent: read only the diff, the ticket and the spec — not
 `reports/test.md` or `reports/adversarial.md`.
 
 The head is frozen. If `git rev-parse HEAD` is not the head in the prompt, stop
-and report "head moved" instead of reviewing. Read-only: do not mutate the
+and report "head moved" instead of reviewing. Run every `git` shell command with
+`workdir` set to the worktree root (rather than `cd <path> && git ...`) so the
+read-only `git` allowlist matches. Read-only: do not mutate the
 working tree, index, HEAD or branch state, and do not dispatch subagents.
 
 Judge against the ticket's acceptance criteria, the named spec sections, and
