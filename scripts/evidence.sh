@@ -84,9 +84,18 @@ set +e
 {
   printf '$ %s\n' "$command"
   "$@"
-} 2>&1 | tee "$log"
-code="${PIPESTATUS[0]}"
+} > "$log" 2>&1
+code=$?
 set -e
+
+rel_log="${log#"$root"/}"
+lines="$(wc -l < "$log" | tr -d ' ')"
+if [ "$code" -eq 0 ]; then
+  echo "evidence: PASS $slug (exit=0, ${lines} lines, log=$rel_log)"
+else
+  echo "evidence: FAIL $slug (exit=$code, ${lines} lines, log=$rel_log)" >&2
+  tail -n 25 "$log" >&2
+fi
 
 finished="$(date -Iseconds)"
 jq -cn \

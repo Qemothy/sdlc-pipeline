@@ -26,7 +26,11 @@ jq '.rounds[-1] | {round, base, head}' .agent/<issue>/reviews.json
 ```
 
 The package diffs against the predecessor's head for a stacked ticket, else the
-merge-base with the default branch. Set `run.json.head` to `$HEAD`. Round 3
+merge-base with the default branch. On a Round 3 `--fix-verify` or Rounds 4+
+`--extend` round, `review-package.sh` scopes `review-package.md` and
+`review.diff` to `Mode: fix-verify` — the delta since the prior reviewed head
+plus the prior round's blocking findings (pass `--full` only when a full
+re-audit is explicitly required). Set `run.json.head` to `$HEAD`. Round 3
 `--fix-verify`; later rounds `--extend --reason … --resolves
 <family:id>=<commit>`; close a fail with `--blocking <family:id>=<paths>`.
 
@@ -42,7 +46,7 @@ or rebut.
 Prompt (replace placeholders):
 
 ```text
-Ticket #<issue>. Round: <round>. Base: <base sha>. Head: <head sha>.
+Ticket #<issue>. Round: <round>. Mode: <full | fix-verify>. Base: <base sha>. Head: <head sha>.
 Package: .agent/<issue>/review-package.md (diff also in review.diff).
 Context: .agent/<issue>/intake.md, plan.md, reports/test.md, reports/adversarial.md.
 Spec: <pointers from intake.md>. Standards: AGENTS.md and the manifest docs paths.
