@@ -211,7 +211,7 @@ printf '{"skills":[]}\n' > "$repo/opencode.json"
 out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
 assert_contains "doctor rejects opencode.json missing pipeline skills" "$out" "opencode.json must list"
 printf '{"skills":[".agents/pipeline/skills"]}\n' > "$repo/opencode.json"
-(cd "$repo" && jq '.models.stageWorker = "openrouter/test/worker"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null)
+(cd "$repo" && jq '.models.stageWorker = "openrouter/test/worker" | .models.arbiter = "openrouter/test/arbiter"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null)
 log="$tmp/opencode-probe.log"; rm -f "$log"
 cat > "$stubbin/opencode" <<'STUB'
 #!/bin/sh
@@ -224,6 +224,7 @@ out="$(cd "$repo" && PATH="$stubbin:$PATH" OPENCODE="$stubbin/opencode" OPENCODE
 assert_eq "doctor --probe-models passes when stub opencode returns tool_use" "$code" 0
 assert_contains "doctor --probe-models logs probed models" "$out" "(tool-call ok)"
 assert_contains "doctor --probe-models covers stageWorker model" "$(cat "$log")" "openrouter/test/worker"
+assert_contains "doctor --probe-models covers arbiter model" "$(cat "$log")" "openrouter/test/arbiter"
 cat > "$stubbin/opencode" <<'STUB'
 #!/bin/sh
 printf '{"error":{"message":"Function tools with reasoning_effort are not supported"}}
@@ -687,6 +688,21 @@ assert_eq "render-agents creates stage-worker.md" "$( [ -f "$repo/.opencode/agen
 assert_contains "stage-worker uses configured stageWorker model" "$(cat "$repo/.opencode/agents/stage-worker.md")" "model: openrouter/test/worker"
 assert_contains "implementer allows stage-worker subagent" "$(cat "$repo/.opencode/agents/implementer.md")" 'resource: "stage-worker"'
 assert_contains "stage-worker denies nested subagents" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'action: subagent'
+
+# render-agents renders review-arbiter (fallback + explicit model) and doctor enforces independence
+repo="$(new_repo review-arbiter-render)"
+first_reviewer_model="$(jq -r 'if (.models.reviewers | type) == "array" then .models.reviewers[0].model else (.models.reviewers | to_entries[0].value) end' "$repo/.agents/sdlc.json")"
+(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+assert_eq "render-agents creates review-arbiter.md" "$( [ -f "$repo/.opencode/agents/review-arbiter.md" ] && echo yes || echo no )" "yes"
+assert_contains "review-arbiter falls back to first reviewer model" "$(cat "$repo/.opencode/agents/review-arbiter.md")" "model: $first_reviewer_model"
+assert_contains "implementer allows review-arbiter subagent" "$(cat "$repo/.opencode/agents/implementer.md")" 'resource: "review-arbiter"'
+assert_contains "review-arbiter denies nested subagents" "$(cat "$repo/.opencode/agents/review-arbiter.md")" 'action: subagent'
+(cd "$repo" && jq '.models.arbiter = "openrouter/test/arbiter"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+assert_contains "review-arbiter uses configured models.arbiter" "$(cat "$repo/.opencode/agents/review-arbiter.md")" "model: openrouter/test/arbiter"
+impl_model="$(jq -r '.models.implementer' "$repo/.agents/sdlc.json")"
+(cd "$repo" && jq --arg m "$impl_model" '.models.arbiter = $m' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "doctor rejects models.arbiter matching implementer" "$out" "models.arbiter uses the implementer model"
 
 # evidence.sh stays quiet on pass and tails on fail
 repo="$(new_repo evidence-quiet)"

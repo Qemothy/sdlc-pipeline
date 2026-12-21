@@ -81,11 +81,13 @@ one). Fields below are the reference; `sdlc doctor` rejects unknown keys.
   entries in the implementer/orchestrator/planner agents (reviewers stay
   skill-free).
 - `models` — per-role OpenCode model IDs. `stageWorker` optionally sets the
-  `stage-worker` subagent model (defaults to `implementer`). `reviewers` is a
+  `stage-worker` subagent model (defaults to `implementer`). `arbiter`
+  optionally sets the `review-arbiter` subagent model (defaults to the first
+  configured reviewer model; must differ from `implementer`). `reviewers` is a
   list of `{name, model}` entries or a legacy object map; `minReviewers`
   defaults to 2. Doctor enforces presence, distinct reviewer models, distinct
-  provider families and that no reviewer shares the implementer model.
-  `sdlc render-agents` writes `.opencode/agents/*.md` from pipeline templates
-  and these values.
+  provider families and that no reviewer or arbiter shares the implementer
+  model. `sdlc render-agents` writes `.opencode/agents/*.md` from pipeline
+  templates and these values.
 
 Credentials never belong in this file.

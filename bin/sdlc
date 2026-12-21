@@ -342,6 +342,7 @@ render_agents() {
       elif $role == "planner" then (.models.planner // .models.orchestrator // "")
       elif $role == "implementer" then .models.implementer // ""
       elif $role == "stage-worker" then (.models.stageWorker // .models.implementer // "")
+      elif $role == "review-arbiter" then (.models.arbiter // (.models.reviewerList[0].model // ""))
       else "" end
     ')"
     if [ -z "$model" ] || [ "$model" = "null" ]; then
@@ -479,6 +480,7 @@ doctor_probe_models() {
       .models.planner,
       .models.implementer,
       .models.stageWorker,
+      .models.arbiter,
       (.models.reviewerList[]?.model)
     ] | map(select(type == "string" and length > 0)) | unique | .[]
   ')"
@@ -531,7 +533,7 @@ doctor() {
       (if (allowed(.tickets; ["readyLabel","needsInfoLabel","closingPattern"])) then empty else "tickets" end),
       (if (allowed(.environment; ["tier","checks","docsOnlyCheck","urlPattern","checkMap","teardownOnFinish"])) then empty else "environment" end),
       (if (allowed(.quality; ["allowlistFile","coverageScript","protectedFiles","agentProtectedPaths","performance","strictTypeScript","semgrepConfig","allowedSuppressions"])) then empty else "quality" end),
-      (if (allowed(.models; ["orchestrator","planner","implementer","stageWorker","reviewers","minReviewers"])) then empty else "models" end),
+      (if (allowed(.models; ["orchestrator","planner","implementer","stageWorker","arbiter","reviewers","minReviewers"])) then empty else "models" end),
       (if (allowed(.stack; ["packs"])) then empty else "stack" end),
       (if (allowed(.domain; ["isolation","roles"])) then empty else "domain" end),
       (if (allowed(.governance; ["ruleEdits","rulesLabel"])) then empty else "governance" end),
@@ -698,8 +700,13 @@ doctor() {
     echo "doctor: models.reviewers is empty" >&2
     failed=1
   fi
-  local reviewer_json implementer_model
+  local reviewer_json implementer_model arbiter_model
   implementer_model="$(jq -r '.models.implementer // empty' "$manifest")"
+  arbiter_model="$(jq -r '.models.arbiter // empty' "$manifest")"
+  if [ -n "$arbiter_model" ] && [ "$arbiter_model" = "$implementer_model" ]; then
+    echo "doctor: models.arbiter uses the implementer model ($implementer_model); arbiter must be independent of the implementer" >&2
+    failed=1
+  fi
   if [ "$failed" -eq 0 ] || [ -n "$resolved" ]; then
     reviewer_json="$(printf '%s' "$resolved" | jq -c '.models.reviewerList // []' 2>/dev/null || echo '[]')"
   else
