@@ -104,6 +104,11 @@ bash .agents/pipeline/scripts/gate.sh <issue> review pass \
   --artifact .agent/<issue>/reports/review.md
 ```
 
-`gate.sh` runs `verify-reviews.sh` and closes the round; it refuses `pass` unless
-every configured family's report names the round and head and only a
-non-source delta follows.
+`gate.sh` runs `verify-reviews.sh` and closes the round. Reviewers are advisory
+signal and cannot veto on rejected noise: `verify-reviews.sh` requires every
+configured family's report for the round and head, and accepts `pass` when
+`reports/review-triage.md` certifies the same round and head with
+`**Verdict:** pass` and an empty `## Action list (FIX)` (logging any overridden
+reviewer `fail` so it stays visible in `## Review disagreements`). Without a
+triage report, every family report must say `**Status:** pass`. Only a
+non-source delta may follow the reviewed head.
