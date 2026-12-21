@@ -25,17 +25,23 @@ esac
 
 root="$(git rev-parse --show-toplevel)"
 
-# The canonical stages plus any custom audits declared in .agents/sdlc.json .audits.
-# A typo must not invent a gate that handoff never sees.
-is_custom_audit=0
+# The 9 core stages plus any audit declared in resolved .audits (defaults to
+# security, adversarial, ux, code-simplification). A typo must not invent a gate
+# that handoff never sees.
+is_audit=0
+audit_enabled=true
+audit_mandatory=false
 case "$stage" in
-  intake | plan | implement | check | test | security | adversarial | ux | review | preview | smoke | pr) ;;
+  intake | plan | implement | check | test | review | preview | smoke | pr) ;;
   *)
     audits_json="$(sdlc_config_get ".audits" "[]")"
-    if printf '%s' "$audits_json" | jq -e --arg s "$stage" 'type == "array" and any(.[]; type == "object" and .id == $s)' >/dev/null 2>&1; then
-      is_custom_audit=1
+    audit_entry="$(printf '%s' "$audits_json" | jq -c --arg s "$stage" '[.[]? | select(type == "object" and .id == $s)] | first // empty' 2>/dev/null || true)"
+    if [ -n "$audit_entry" ]; then
+      is_audit=1
+      audit_enabled="$(printf '%s' "$audit_entry" | jq -r 'if .enabled == false then "false" else "true" end')"
+      audit_mandatory="$(printf '%s' "$audit_entry" | jq -r 'if .mandatory == true then "true" else "false" end')"
     else
-      echo "gate: unknown stage '$stage' (intake|plan|implement|check|test|security|adversarial|ux|review|preview|smoke|pr, or a configured .audits[].id)" >&2
+      echo "gate: unknown stage '$stage' (core stages or a configured .audits[].id)" >&2
       exit 1
     fi
     ;;
@@ -61,16 +67,21 @@ while [ $# -gt 0 ]; do
 done
 
 # A mandatory gate is never skipped: an honest stop is `blocked`. Only the
-# optional stages, configured custom audits, and a preview on an intended
-# docs-only change, may record `skip`, and always with a reason.
+# optional stages, non-mandatory (or disabled) audits, and a preview on an
+# intended docs-only change, may record `skip`, and always with a reason.
 if [ "$status" = "skip" ]; then
   if [ -z "$reason" ]; then
     echo "gate: skip needs --reason" >&2
     exit 1
   fi
-  if [ "$is_custom_audit" -eq 0 ]; then
+  if [ "$is_audit" -eq 1 ]; then
+    if [ "$audit_enabled" = "true" ] && [ "$audit_mandatory" = "true" ]; then
+      echo "gate: $stage is a mandatory gate and cannot be skipped; record blocked with the reason, or pass it" >&2
+      exit 1
+    fi
+  else
     case "$stage" in
-    ux | smoke | adversarial) ;;
+    smoke) ;;
     preview)
       if ! printf '%s' "$reason" | grep -qi 'docs-only'; then
         _gate_profile="$(sdlc_config_get ".profile" "web-app")"
@@ -102,14 +113,15 @@ fi
 # A stage disabled by the manifest cannot be stamped pass: record skip with a
 # reason instead. This keeps each stage skill from restating the switch.
 if [ "$status" = "pass" ]; then
-  case "$stage" in
-  ux | smoke | adversarial)
-    if [ "$(sdlc_manifest_get ".gates.$stage" "")" = "false" ]; then
-      echo "gate: $stage is disabled by .gates.$stage=false; record a skip with a reason" >&2
+  if [ "$is_audit" -eq 1 ]; then
+    if [ "$audit_enabled" = "false" ]; then
+      echo "gate: $stage is disabled (enabled=false or .gates.$stage=false); record a skip with a reason" >&2
       exit 1
     fi
-    ;;
-  esac
+  elif [ "$stage" = "smoke" ] && [ "$(sdlc_manifest_get ".gates.smoke" "")" = "false" ]; then
+    echo "gate: smoke is disabled by .gates.smoke=false; record a skip with a reason" >&2
+    exit 1
+  fi
 fi
 
 dir="$root/.agent/$issue/reports"

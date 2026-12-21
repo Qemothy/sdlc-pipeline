@@ -58,7 +58,33 @@
     "ruleEdits": "forbid",
     "rulesLabel": "needs-human-rules-review"
   },
-  "audits": [],
+  "audits": [
+    {
+      "id": "security",
+      "skill": "sdlc-security",
+      "blocking": true,
+      "mandatory": true,
+      "description": "Authz matrix, isolation/tenancy, data exposure, and surface-specific security checks"
+    },
+    {
+      "id": "adversarial",
+      "skill": "sdlc-adversarial",
+      "blocking": true,
+      "description": "Reproducible attack probes on changed routes, inputs, concurrency, and limits"
+    },
+    {
+      "id": "ux",
+      "skill": "sdlc-ux",
+      "blocking": true,
+      "description": "Accessibility, frontend craft, design tokens, and interaction performance"
+    },
+    {
+      "id": "code-simplification",
+      "skill": "sdlc-code-simplification",
+      "blocking": true,
+      "description": "Detects duplicated styles, helpers, or logic already present in the codebase and unnecessary complexity"
+    }
+  ],
   "models": {
     "minReviewers": 2
   },

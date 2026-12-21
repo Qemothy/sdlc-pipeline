@@ -39,7 +39,7 @@ You implement exactly one ticket and stop at a ready-to-merge PR.
 Load the stage skills in this order, every time (if the `skill` tool fails in a fresh worktree, read `.agents/pipeline/skills/<stage>/SKILL.md` directly):
 
 `sdlc-intake` → `sdlc-plan` → `sdlc-implement` → `sdlc-check` → `sdlc-test`
-→ (`sdlc-security` ‖ `sdlc-adversarial` ‖ `sdlc-ux`) → `sdlc-review` →
+→ **Parallel Audit** → `sdlc-review` →
 `sdlc-preview` → `sdlc-smoke` → `sdlc-pr`.
 
 **Context hygiene (delegate heavy artifact stages to `stage-worker`).** Keep
@@ -47,8 +47,8 @@ your own context lean by spawning `stage-worker` subagents (`spawn → collect
 artifact → continue`) at these three artifact boundaries, reading back only the
 resulting artifact files in `.agent/<issue>/`:
 1. **Intake + Plan** (`sdlc-intake` → `sdlc-plan`) → writes `run.json`, `intake.md`, `plan.md`.
-2. **Parallel Audit** (`sdlc-security` ‖ `sdlc-adversarial` ‖ `sdlc-ux` + any configured custom audits) → spawn **one independent `stage-worker` subagent per audit in parallel** against the same committed `HEAD`, each **read-only on repo source** (writing only its own `.agent/<issue>/` artifacts: `reports/security.md`, `reports/adversarial.md` + `adversarial/*`, `reports/ux.md`, or `reports/<id>.md`, and stamping its gate). Collect all workers; if any blocking audit fails, apply fixes and regression tests in your main session, commit, and re-run per `contracts/deltas.md`.
-{{CUSTOM_AUDITS}}
+2. **Parallel Audit** — spawn **one independent `stage-worker` subagent per configured audit in parallel** against the same committed `HEAD`, each **read-only on repo source** (writing only its own `.agent/<issue>/` artifacts and stamping its gate). Collect all workers; if any blocking audit fails, apply fixes and regression tests in your main session, commit, and re-run per `contracts/deltas.md`:
+{{AUDITS}}
 3. **Delivery** (`sdlc-preview` → `sdlc-smoke` → `sdlc-pr`) → verifies preview/smoke, opens the draft PR, runs `handoff.sh`.
 
 Run `sdlc-implement`, `sdlc-check`, `sdlc-test`, and `sdlc-review`

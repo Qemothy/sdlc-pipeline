@@ -104,6 +104,15 @@ resolve_config() {
        | if ($profile == "library" or $profile == "cli") then
            .environment.tier = "none"
          else . end
+       | (.gates // {}) as $gates
+       | .audits = (
+           (.audits // [])
+           | map(
+               if (.id == "ux" and ($gates.ux == false)) then . + {enabled: false}
+               elif (.id == "adversarial" and ($gates.adversarial == false)) then . + {enabled: false}
+               else . end
+             )
+         )
        | .models = (.models // {})
        | .models.minReviewers = (.models.minReviewers // 2)
        | .models.reviewerList = (
@@ -230,7 +239,7 @@ render_template() {
       }
       next
     }
-    $0 == "{{CUSTOM_AUDITS}}" {
+    $0 == "{{AUDITS}}" {
       if (ENVIRON["AUDITS_FILE"] != "") {
         while ((getline line < ENVIRON["AUDITS_FILE"]) > 0) print line
         close(ENVIRON["AUDITS_FILE"])
@@ -247,15 +256,16 @@ render_template() {
 }
 
 extra_skills_file() {
-  local manifest_json='{}'
-  [ -f "$manifest" ] && manifest_json="$(jq -c . "$manifest" 2>/dev/null || echo '{}')"
+  local resolved_json='{}'
+  resolved_json="$(resolve_config 2>/dev/null || echo '{}')"
   local extra
-  extra="$(printf '%s' "$manifest_json" | jq -r '
+  extra="$(printf '%s' "$resolved_json" | jq -r '
     [
       ((.agents.extraSkills // [])[]? |
         if type == "string" and test("^[A-Za-z0-9._-]+$") then . else error("invalid extraSkills entry") end),
-      ((.audits // [])[]? | .skill |
-        if type == "string" and test("^[A-Za-z0-9._-]+$") then . else error("invalid audit skill entry") end)
+      ((.audits // [])[]? | .skill // empty |
+        if type == "string" and test("^[A-Za-z0-9._-]+$") then . else error("invalid audit skill entry") end |
+        select(startswith("sdlc-") | not))
     ] | unique | .[]
   ' 2>/dev/null)" || die "manifest .agents.extraSkills and .audits[].skill must be valid skill names"
   local f
@@ -272,14 +282,29 @@ extra_skills_file() {
 }
 
 custom_audits_file() {
-  local manifest_json='{}'
-  [ -f "$manifest" ] && manifest_json="$(jq -c . "$manifest" 2>/dev/null || echo '{}')"
+  local resolved_json='{}'
+  resolved_json="$(resolve_config 2>/dev/null || echo '{}')"
   local f
   f="$(mktemp)"
-  printf '%s' "$manifest_json" | jq -r '
-    (.audits // [])[]? |
-    "   - Custom audit `\(.id)` (skill `\(.skill)`, \(if .blocking == false then "advisory" else "blocking" end)) → writes `reports/\(.id).md`, stamps `gate.sh <issue> \(.id) <status> --artifact .agent/<issue>/reports/\(.id).md`"
-    + (if (.description // "") != "" then " — \(.description)" else "" end)
+  printf '%s' "$resolved_json" | jq -r '
+    if ((.audits // []) | length) == 0 then
+      "   - _(no audits configured in `.agents/sdlc.json` `.audits`)_"
+    else
+      (.audits // [])[] |
+      if .enabled == false then
+        "   - `\(.id)` (disabled — stamp `gate.sh <issue> \(.id) skip --reason \"disabled in config\"`)"
+      else
+        ([
+          (if (.skill // "") != "" then "skill `\(.skill)`" else empty end),
+          (if (.instructions // "") != "" then "instructions `\(.instructions)`" else empty end)
+        ] | join(" + ")) as $src |
+        (if .mandatory == true then "mandatory, blocking"
+         elif .blocking == false then "advisory"
+         else "blocking" end) as $mode |
+        "   - `\(.id)` (\($src), \($mode)) → writes `reports/\(.id).md`, stamps `gate.sh <issue> \(.id) <status> --artifact .agent/<issue>/reports/\(.id).md`"
+        + (if (.description // "") != "" then " — \(.description)" else "" end)
+      end
+    end
   ' > "$f" 2>/dev/null || true
   printf '%s\n' "$f"
 }
@@ -573,18 +598,22 @@ doctor() {
     if .audits == null then empty
     elif (.audits | type) != "array" then ".audits must be an array"
     else
-      (["intake","plan","implement","check","test","security","adversarial","ux","review","preview","smoke","pr"]) as $canon
+      (["intake","plan","implement","check","test","review","preview","smoke","pr"]) as $core
       | (
           [ .audits | to_entries[] | .key as $i | .value as $a |
             if ($a | type) != "object" then "audits[\($i)] must be an object"
             else
-              (($a | keys) - ["id","skill","blocking","description"]) as $extra
+              (($a | keys) - ["id","skill","instructions","enabled","blocking","mandatory","description"]) as $extra
               | (if ($extra | length) > 0 then "audits[\($i)] has unknown key(s): \($extra | join(","))" else empty end),
                 (if (($a.id | type) != "string") or (($a.id | test("^[a-z0-9][a-z0-9-]*$")) | not) then "audits[\($i)].id must match ^[a-z0-9][a-z0-9-]*$"
-                 elif ($canon | index($a.id)) != null then "audits[\($i)].id collides with canonical stage '\''\($a.id)'\''"
+                 elif ($core | index($a.id)) != null then "audits[\($i)].id collides with core stage '\''\($a.id)'\''"
                  else empty end),
-                (if (($a.skill | type) != "string") or (($a.skill | test("^[A-Za-z0-9._-]+$")) | not) then "audits[\($i)].skill must be a valid skill name" else empty end),
+                (if ((($a.skill // "") | length) == 0) and ((($a.instructions // "") | length) == 0) then "audits[\($i)] must specify skill and/or instructions" else empty end),
+                (if ($a | has("skill")) and ((($a.skill | type) != "string") or (($a.skill | test("^[A-Za-z0-9._-]+$")) | not)) then "audits[\($i)].skill must be a valid skill name" else empty end),
+                (if ($a | has("instructions")) and ((($a.instructions | type) != "string") or (($a.instructions | length) == 0)) then "audits[\($i)].instructions must be a non-empty file path" else empty end),
+                (if ($a | has("enabled")) and (($a.enabled | type) != "boolean") then "audits[\($i)].enabled must be boolean" else empty end),
                 (if ($a | has("blocking")) and (($a.blocking | type) != "boolean") then "audits[\($i)].blocking must be boolean" else empty end),
+                (if ($a | has("mandatory")) and (($a.mandatory | type) != "boolean") then "audits[\($i)].mandatory must be boolean" else empty end),
                 (if ($a | has("description")) and ((($a.description | type) != "string") or (($a.description | length) == 0)) then "audits[\($i)].description must be a non-empty string" else empty end)
             end
           ]
@@ -599,6 +628,13 @@ doctor() {
     done <<< "$audits_err"
     failed=1
   fi
+  while IFS= read -r instr; do
+    [ -n "$instr" ] || continue
+    if [ ! -f "$root/$instr" ]; then
+      echo "doctor: audit instructions file not found: $instr" >&2
+      failed=1
+    fi
+  done < <(jq -r '(.audits // [])[]? | select(type == "object") | .instructions // empty' "$manifest" 2>/dev/null || true)
 
   if ! jq -e '
     .version == 1

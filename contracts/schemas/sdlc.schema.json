@@ -166,14 +166,21 @@
     },
     "audits": {
       "type": "array",
-      "description": "Custom parallel read-only audit stages run alongside security, adversarial, and ux.",
+      "description": "Modular parallel read-only audit stages. Defaults to security, adversarial, ux, and code-simplification; override in the manifest to remove, disable, or add audits.",
       "items": {
         "type": "object",
-        "required": ["id", "skill"],
+        "required": ["id"],
+        "anyOf": [
+          { "required": ["skill"] },
+          { "required": ["instructions"] }
+        ],
         "properties": {
           "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
           "skill": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
+          "instructions": { "type": "string", "minLength": 1 },
+          "enabled": { "type": "boolean", "default": true },
           "blocking": { "type": "boolean", "default": true },
+          "mandatory": { "type": "boolean", "default": false },
           "description": { "type": "string", "minLength": 1 }
         },
         "additionalProperties": false
