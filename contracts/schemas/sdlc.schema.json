@@ -164,6 +164,21 @@
       },
       "additionalProperties": false
     },
+    "audits": {
+      "type": "array",
+      "description": "Custom parallel read-only audit stages run alongside security, adversarial, and ux.",
+      "items": {
+        "type": "object",
+        "required": ["id", "skill"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+          "skill": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
+          "blocking": { "type": "boolean", "default": true },
+          "description": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
     "models": {
       "type": "object",
       "required": ["orchestrator", "implementer", "reviewers"],

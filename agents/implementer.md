@@ -47,7 +47,8 @@ your own context lean by spawning `stage-worker` subagents (`spawn → collect
 artifact → continue`) at these three artifact boundaries, reading back only the
 resulting artifact files in `.agent/<issue>/`:
 1. **Intake + Plan** (`sdlc-intake` → `sdlc-plan`) → writes `run.json`, `intake.md`, `plan.md`.
-2. **Parallel Audit** (`sdlc-security` ‖ `sdlc-adversarial` ‖ `sdlc-ux`) → spawn **three independent `stage-worker` subagents in parallel** against the same committed `HEAD`, one per stage, each **read-only on repo source** (writing only its own `.agent/<issue>/` artifacts: `reports/security.md`, `reports/adversarial.md` + `adversarial/*`, `reports/ux.md`, and stamping its gate). Collect all three; if any fails, apply fixes and regression tests in your main session, commit, and re-run per `contracts/deltas.md`.
+2. **Parallel Audit** (`sdlc-security` ‖ `sdlc-adversarial` ‖ `sdlc-ux` + any configured custom audits) → spawn **one independent `stage-worker` subagent per audit in parallel** against the same committed `HEAD`, each **read-only on repo source** (writing only its own `.agent/<issue>/` artifacts: `reports/security.md`, `reports/adversarial.md` + `adversarial/*`, `reports/ux.md`, or `reports/<id>.md`, and stamping its gate). Collect all workers; if any blocking audit fails, apply fixes and regression tests in your main session, commit, and re-run per `contracts/deltas.md`.
+{{CUSTOM_AUDITS}}
 3. **Delivery** (`sdlc-preview` → `sdlc-smoke` → `sdlc-pr`) → verifies preview/smoke, opens the draft PR, runs `handoff.sh`.
 
 Run `sdlc-implement`, `sdlc-check`, `sdlc-test`, and `sdlc-review`

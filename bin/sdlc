@@ -212,10 +212,10 @@ normalized_reviewers() {
 }
 
 render_template() {
-  local tpl="$1" out="$2" model="$3" family="$4" extra_file="$5" reviewers_file="${6:-}"
+  local tpl="$1" out="$2" model="$3" family="$4" extra_file="$5" reviewers_file="${6:-}" audits_file="${7:-}"
   local tmp
   tmp="$(mktemp)"
-  MODEL="$model" FAMILY="$family" EXTRA_FILE="$extra_file" REVIEWER_FILE="$reviewers_file" awk '
+  MODEL="$model" FAMILY="$family" EXTRA_FILE="$extra_file" REVIEWER_FILE="$reviewers_file" AUDITS_FILE="$audits_file" awk '
     $0 == "{{EXTRA_SKILLS}}" {
       if (ENVIRON["EXTRA_FILE"] != "") {
         while ((getline line < ENVIRON["EXTRA_FILE"]) > 0) print line
@@ -227,6 +227,13 @@ render_template() {
       if (ENVIRON["REVIEWER_FILE"] != "") {
         while ((getline line < ENVIRON["REVIEWER_FILE"]) > 0) print line
         close(ENVIRON["REVIEWER_FILE"])
+      }
+      next
+    }
+    $0 == "{{CUSTOM_AUDITS}}" {
+      if (ENVIRON["AUDITS_FILE"] != "") {
+        while ((getline line < ENVIRON["AUDITS_FILE"]) > 0) print line
+        close(ENVIRON["AUDITS_FILE"])
       }
       next
     }
@@ -244,9 +251,13 @@ extra_skills_file() {
   [ -f "$manifest" ] && manifest_json="$(jq -c . "$manifest" 2>/dev/null || echo '{}')"
   local extra
   extra="$(printf '%s' "$manifest_json" | jq -r '
-    (.agents.extraSkills // [])[]? |
-    if type == "string" and test("^[A-Za-z0-9._-]+$") then . else error("invalid extraSkills entry") end
-  ' 2>/dev/null)" || die "manifest .agents.extraSkills must be an array of skill names"
+    [
+      ((.agents.extraSkills // [])[]? |
+        if type == "string" and test("^[A-Za-z0-9._-]+$") then . else error("invalid extraSkills entry") end),
+      ((.audits // [])[]? | .skill |
+        if type == "string" and test("^[A-Za-z0-9._-]+$") then . else error("invalid audit skill entry") end)
+    ] | unique | .[]
+  ' 2>/dev/null)" || die "manifest .agents.extraSkills and .audits[].skill must be valid skill names"
   local f
   f="$(mktemp)"
   while IFS= read -r skill; do
@@ -257,6 +268,19 @@ extra_skills_file() {
       printf '    effect: allow\n'
     } >> "$f"
   done <<< "$extra"
+  printf '%s\n' "$f"
+}
+
+custom_audits_file() {
+  local manifest_json='{}'
+  [ -f "$manifest" ] && manifest_json="$(jq -c . "$manifest" 2>/dev/null || echo '{}')"
+  local f
+  f="$(mktemp)"
+  printf '%s' "$manifest_json" | jq -r '
+    (.audits // [])[]? |
+    "   - Custom audit `\(.id)` (skill `\(.skill)`, \(if .blocking == false then "advisory" else "blocking" end)) → writes `reports/\(.id).md`, stamps `gate.sh <issue> \(.id) <status> --artifact .agent/<issue>/reports/\(.id).md`"
+    + (if (.description // "") != "" then " — \(.description)" else "" end)
+  ' > "$f" 2>/dev/null || true
   printf '%s\n' "$f"
 }
 
@@ -289,9 +313,10 @@ render_agents() {
   local templates_dir="$pipeline_dir/agents"
   local dest="$root/.opencode/agents"
   local drifted=0
-  local extra_file reviewers_file
+  local extra_file reviewers_file audits_file
   extra_file="$(extra_skills_file)"
   reviewers_file="$(reviewer_subagents_file)"
+  audits_file="$(custom_audits_file)"
 
   for tpl in "$templates_dir"/*.md; do
     [ -f "$tpl" ] || continue
@@ -350,7 +375,7 @@ render_agents() {
     out="$dest/$name"
     if [ "$check" -eq 1 ]; then
       tmp="$(mktemp)"
-      render_template "$tpl" "$tmp" "$model" "" "$extra_file" "$reviewers_file"
+      render_template "$tpl" "$tmp" "$model" "" "$extra_file" "$reviewers_file" "$audits_file"
       if [ ! -f "$out" ]; then
         echo "drift: missing $out (run: .agents/pipeline/bin/sdlc render-agents)" >&2
         drifted=1
@@ -361,11 +386,11 @@ render_agents() {
       rm -f "$tmp"
     else
       mkdir -p "$dest"
-      render_template "$tpl" "$out" "$model" "" "$extra_file" "$reviewers_file"
+      render_template "$tpl" "$out" "$model" "" "$extra_file" "$reviewers_file" "$audits_file"
       echo "rendered .opencode/agents/$name"
     fi
   done
-  rm -f "$extra_file" "$reviewers_file"
+  rm -f "$extra_file" "$reviewers_file" "$audits_file"
 
   if [ "$check" -eq 1 ] && [ "$drifted" -ne 0 ]; then
     return 1
@@ -536,10 +561,42 @@ doctor() {
       (if (allowed(.domain; ["isolation","roles"])) then empty else "domain" end),
       (if (allowed(.governance; ["ruleEdits","rulesLabel"])) then empty else "governance" end),
       (if (allowed(.agents; ["extraSkills"])) then empty else "agents" end),
-      ((keys - ["version","profile","baseBranch","rendering","docs","commands","gates","tickets","environment","quality","models","adapters","stack","waivers","domain","governance","agents","tools"]) | .[])
+      ((keys - ["version","profile","baseBranch","rendering","docs","commands","gates","tickets","environment","quality","models","adapters","stack","waivers","domain","governance","agents","audits","tools"]) | .[])
     ] | .[]' "$manifest" 2>/dev/null || echo "manifest")"
   if [ -n "$unknown" ]; then
     echo "doctor: unknown or misspelled manifest key(s): $(printf '%s' "$unknown" | tr '\n' ' ')" >&2
+    failed=1
+  fi
+
+  local audits_err
+  audits_err="$(jq -r '
+    if .audits == null then empty
+    elif (.audits | type) != "array" then ".audits must be an array"
+    else
+      (["intake","plan","implement","check","test","security","adversarial","ux","review","preview","smoke","pr"]) as $canon
+      | (
+          [ .audits | to_entries[] | .key as $i | .value as $a |
+            if ($a | type) != "object" then "audits[\($i)] must be an object"
+            else
+              (($a | keys) - ["id","skill","blocking","description"]) as $extra
+              | (if ($extra | length) > 0 then "audits[\($i)] has unknown key(s): \($extra | join(","))" else empty end),
+                (if (($a.id | type) != "string") or (($a.id | test("^[a-z0-9][a-z0-9-]*$")) | not) then "audits[\($i)].id must match ^[a-z0-9][a-z0-9-]*$"
+                 elif ($canon | index($a.id)) != null then "audits[\($i)].id collides with canonical stage '\''\($a.id)'\''"
+                 else empty end),
+                (if (($a.skill | type) != "string") or (($a.skill | test("^[A-Za-z0-9._-]+$")) | not) then "audits[\($i)].skill must be a valid skill name" else empty end),
+                (if ($a | has("blocking")) and (($a.blocking | type) != "boolean") then "audits[\($i)].blocking must be boolean" else empty end),
+                (if ($a | has("description")) and ((($a.description | type) != "string") or (($a.description | length) == 0)) then "audits[\($i)].description must be a non-empty string" else empty end)
+            end
+          ]
+          + ([ .audits[] | select(type == "object" and (.id | type) == "string") | .id ]
+             | group_by(.) | map(select(length > 1) | "duplicate audit id '\''\(.[0])'\''"))
+        ) | .[]
+    end
+  ' "$manifest" 2>/dev/null || echo "invalid .audits")"
+  if [ -n "$audits_err" ]; then
+    while IFS= read -r line; do
+      [ -n "$line" ] && echo "doctor: $line" >&2
+    done <<< "$audits_err"
     failed=1
   fi
 

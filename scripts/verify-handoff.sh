@@ -31,9 +31,13 @@ if [ "$run_status" = "ready" ] && [ -z "$(jq -r '.handoffAt // empty' "$run")" ]
   fail=1
 fi
 
-# The ledger is the run index: every canonical stage must be present, and no
-# unknown stage may stand in for one that was skipped.
-required_stages='["intake","plan","implement","check","test","security","adversarial","ux","review","preview","smoke","pr"]'
+# The ledger is the run index: every canonical stage plus every configured
+# custom audit must be present, and no unknown stage may stand in for one
+# that was skipped.
+audits_json="$(sdlc_config_get ".audits" "[]")"
+custom_all="$(printf '%s' "$audits_json" | jq -c '[.[]? | select(type == "object" and (.id | type) == "string") | .id]' 2>/dev/null || echo '[]')"
+custom_blocking="$(printf '%s' "$audits_json" | jq -c '[.[]? | select(type == "object" and (.id | type) == "string" and (.blocking != false)) | .id]' 2>/dev/null || echo '[]')"
+required_stages="$(jq -cn --argjson c "$custom_all" '["intake","plan","implement","check","test","security","adversarial","ux","review","preview","smoke","pr"] + $c')"
 missing_stages="$(jq -r --argjson required "$required_stages" '$required - keys | .[]' "$gates")"
 if [ -n "$missing_stages" ]; then
   printf 'handoff: missing gate stage(s):\n%s\n' "$missing_stages" >&2
@@ -171,7 +175,7 @@ fi
 # skip. A preview skip is only the docs-only marker. A skipped mandatory gate
 # (an edited ledger) is not a certification.
 mandatory_gates='["intake","plan","implement","check","test","security","review","pr"]'
-optional_gates='["adversarial","ux","preview","smoke"]'
+optional_gates="$(jq -cn --argjson c "$custom_blocking" '["adversarial","ux","preview","smoke"] + $c')"
 not_passed="$(jq -r --argjson m "$mandatory_gates" '
   to_entries[]
   | select(.key as $k | $m | index($k))
@@ -230,7 +234,7 @@ has_passing_test_evidence() {
   ' "$manifest" >/dev/null
 }
 
-final_gates='["check","test","security","adversarial","ux","review","preview","smoke"]'
+final_gates="$(jq -cn --argjson c "$custom_all" '["check","test","security","adversarial","ux","review","preview","smoke"] + $c')"
 stale=""
 while IFS=$'\t' read -r key gate_head; do
   [ -n "$key" ] || continue

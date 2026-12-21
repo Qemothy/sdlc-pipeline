@@ -80,6 +80,7 @@ one). Fields below are the reference; `sdlc doctor` rejects unknown keys.
 - `agents.extraSkills` — repository skill names rendered as extra allowed skill
   entries in the implementer/orchestrator/planner agents (reviewers stay
   skill-free).
+- `audits` — optional list of custom parallel read-only audit stages (`{id, skill, blocking?, description?}`) run as independent `stage-worker` subagents alongside `sdlc-security`, `sdlc-adversarial`, and `sdlc-ux`. Each audit gets its skill added to `implementer`/`stage-worker`, writes `.agent/<issue>/reports/<id>.md`, and stamps a gate via `gate.sh <issue> <id> <status> --artifact ...`. `id` must match `^[a-z0-9][a-z0-9-]*$` and must not collide with the 12 canonical stages. `blocking` defaults to `true` (`pass` or reasoned `skip` required at handoff; `false` is advisory and allows `fail` at handoff while still requiring the gate to be stamped).
 - `models` — per-role OpenCode model IDs. `stageWorker` optionally sets the
   `stage-worker` subagent model (defaults to `implementer`). `reviewers` is a
   list of `{name, model}` entries or a legacy object map; `minReviewers`

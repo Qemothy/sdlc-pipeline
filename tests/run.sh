@@ -710,6 +710,53 @@ assert_eq "concurrent gate.sh preserves security status" "$(jq -r '.security.sta
 assert_eq "concurrent gate.sh preserves adversarial status" "$(jq -r '.adversarial.status // ""' "$repo/.agent/1/reports/gates.json")" "pass"
 assert_eq "concurrent gate.sh preserves ux status" "$(jq -r '.ux.status // ""' "$repo/.agent/1/reports/gates.json")" "pass"
 
+# custom parallel audits (.audits in manifest)
+repo="$(new_repo custom-audits)"
+mkdir -p "$repo/.agents/adapters" "$repo/docs/agents"
+cp -a "$pipeline/conformance/fixtures/adapters/." "$repo/.agents/adapters/"
+(cd "$repo" && jq '.audits = [{"id":"arch-simplifier","skill":"codebase-architecture-simplifier","blocking":true,"description":"Detect duplicated styles and logic"},{"id":"rodo","skill":"rodo-analyzer","blocking":false}]' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+assert_contains "render-agents adds custom audit skill to stage-worker" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'resource: "codebase-architecture-simplifier"'
+assert_contains "render-agents adds second custom audit skill to stage-worker" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'resource: "rodo-analyzer"'
+assert_contains "render-agents lists blocking custom audit in implementer" "$(cat "$repo/.opencode/agents/implementer.md")" 'Custom audit `arch-simplifier` (skill `codebase-architecture-simplifier`, blocking)'
+assert_contains "render-agents lists advisory custom audit in implementer" "$(cat "$repo/.opencode/agents/implementer.md")" 'Custom audit `rodo` (skill `rodo-analyzer`, advisory)'
+stubbin="$repo/.stubbin"; mkdir -p "$stubbin"; printf '#!/bin/sh\nexit 0\n' > "$stubbin/bun"; chmod +x "$stubbin/bun"
+(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor >/dev/null 2>&1); code=$?
+assert_eq "doctor accepts valid custom audits" "$code" 0
+
+# gate.sh accepts configured custom audits (pass and skip) and rejects unconfigured ones
+mkdir -p "$repo/.agent/1/reports"
+printf 'arch ok\n' > "$repo/.agent/1/reports/arch-simplifier.md"
+printf 'rodo note\n' > "$repo/.agent/1/reports/rodo.md"
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 arch-simplifier pass --artifact .agent/1/reports/arch-simplifier.md >/dev/null 2>&1); code=$?
+assert_eq "gate.sh accepts pass for configured custom audit" "$code" 0
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 rodo skip --reason "no PII touched" >/dev/null 2>&1); code=$?
+assert_eq "gate.sh accepts reasoned skip for configured custom audit" "$code" 0
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 nonexistent-audit pass --artifact .agent/1/reports/rodo.md >/dev/null 2>&1); code=$?
+assert_eq "gate.sh rejects unconfigured custom audit" "$code" 1
+
+# verify-handoff.sh enforces custom audits (missing, blocking fail vs advisory fail)
+out="$(cd "$repo" && printf '{"status":"running","startedAt":"2026-01-01T00:00:00Z"}\n' > .agent/1/run.json && printf '{}\n' > .agent/1/reports/gates.json && bash .agents/pipeline/scripts/verify-handoff.sh 1 2>&1 || true)"
+assert_contains "verify-handoff flags missing configured custom audit" "$out" "arch-simplifier"
+assert_contains "verify-handoff flags missing advisory custom audit" "$out" "rodo"
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 arch-simplifier fail --artifact .agent/1/reports/arch-simplifier.md >/dev/null 2>&1)
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 rodo fail --artifact .agent/1/reports/rodo.md >/dev/null 2>&1)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-handoff.sh 1 2>&1 || true)"
+assert_contains "verify-handoff blocks on failing blocking custom audit" "$out" "arch-simplifier: fail"
+if printf '%s' "$out" | grep -q "rodo: fail"; then
+  fail=$((fail + 1)); echo "FAIL: verify-handoff should allow fail on advisory custom audit"
+else
+  pass=$((pass + 1)); echo "ok: verify-handoff allows fail on advisory custom audit"
+fi
+
+# doctor rejects canonical collision and duplicate custom audit ids
+(cd "$repo" && jq '.audits = [{"id":"security","skill":"my-sec"}]' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "doctor rejects custom audit colliding with canonical stage" "$out" "collides with canonical stage"
+(cd "$repo" && jq '.audits = [{"id":"rodo","skill":"rodo-a"},{"id":"rodo","skill":"rodo-b"}]' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "doctor rejects duplicate custom audit ids" "$out" "duplicate audit id"
+
 # evidence.sh stays quiet on pass and tails on fail
 repo="$(new_repo evidence-quiet)"
 out_pass="$(cd "$repo" && bash .agents/pipeline/scripts/evidence.sh 1 quiet-ok -- bash -c 'echo SECRET_VERBOSE_LINE' 2>&1)"

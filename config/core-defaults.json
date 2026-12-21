@@ -58,6 +58,7 @@
     "ruleEdits": "forbid",
     "rulesLabel": "needs-human-rules-review"
   },
+  "audits": [],
   "models": {
     "minReviewers": 2
   },

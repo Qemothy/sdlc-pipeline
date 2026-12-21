@@ -23,12 +23,21 @@ case "$status" in
     ;;
 esac
 
-# The canonical stages. A typo must not invent a gate that handoff never sees.
+root="$(git rev-parse --show-toplevel)"
+
+# The canonical stages plus any custom audits declared in .agents/sdlc.json .audits.
+# A typo must not invent a gate that handoff never sees.
+is_custom_audit=0
 case "$stage" in
   intake | plan | implement | check | test | security | adversarial | ux | review | preview | smoke | pr) ;;
   *)
-    echo "gate: unknown stage '$stage' (intake|plan|implement|check|test|security|adversarial|ux|review|preview|smoke|pr)" >&2
-    exit 1
+    audits_json="$(sdlc_config_get ".audits" "[]")"
+    if printf '%s' "$audits_json" | jq -e --arg s "$stage" 'type == "array" and any(.[]; type == "object" and .id == $s)' >/dev/null 2>&1; then
+      is_custom_audit=1
+    else
+      echo "gate: unknown stage '$stage' (intake|plan|implement|check|test|security|adversarial|ux|review|preview|smoke|pr, or a configured .audits[].id)" >&2
+      exit 1
+    fi
     ;;
 esac
 
@@ -52,43 +61,43 @@ while [ $# -gt 0 ]; do
 done
 
 # A mandatory gate is never skipped: an honest stop is `blocked`. Only the
-# optional stages, and a preview on an intended docs-only change, may record
-# `skip`, and always with a reason.
+# optional stages, configured custom audits, and a preview on an intended
+# docs-only change, may record `skip`, and always with a reason.
 if [ "$status" = "skip" ]; then
   if [ -z "$reason" ]; then
     echo "gate: skip needs --reason" >&2
     exit 1
   fi
-  case "$stage" in
-  ux | smoke | adversarial) ;;
-  preview)
-    if ! printf '%s' "$reason" | grep -qi 'docs-only'; then
-      _gate_profile="$(sdlc_config_get ".profile" "web-app")"
-      _gate_tier="$(sdlc_config_get ".environment.tier" "ephemeral")"
-      case "$_gate_profile" in
-        library | cli) ;;
-        *)
-          if [ "$_gate_tier" != "none" ]; then
-            echo "gate: preview skip is only for an intended docs-only change or a profile/tier without previews; name 'docs-only' in the reason" >&2
-            exit 1
-          fi
-          ;;
-      esac
-    fi
-    ;;
-  *)
-    echo "gate: $stage is a mandatory gate and cannot be skipped; record blocked with the reason, or pass it" >&2
-    exit 1
-    ;;
-  esac
+  if [ "$is_custom_audit" -eq 0 ]; then
+    case "$stage" in
+    ux | smoke | adversarial) ;;
+    preview)
+      if ! printf '%s' "$reason" | grep -qi 'docs-only'; then
+        _gate_profile="$(sdlc_config_get ".profile" "web-app")"
+        _gate_tier="$(sdlc_config_get ".environment.tier" "ephemeral")"
+        case "$_gate_profile" in
+          library | cli) ;;
+          *)
+            if [ "$_gate_tier" != "none" ]; then
+              echo "gate: preview skip is only for an intended docs-only change or a profile/tier without previews; name 'docs-only' in the reason" >&2
+              exit 1
+            fi
+            ;;
+        esac
+      fi
+      ;;
+    *)
+      echo "gate: $stage is a mandatory gate and cannot be skipped; record blocked with the reason, or pass it" >&2
+      exit 1
+      ;;
+    esac
+  fi
 fi
 
 if [ "$status" = "pass" ] && [ ${#artifacts[@]} -eq 0 ]; then
   echo "gate: pass needs --artifact (the report or body this gate certifies)" >&2
   exit 1
 fi
-
-root="$(git rev-parse --show-toplevel)"
 
 # A stage disabled by the manifest cannot be stamped pass: record skip with a
 # reason instead. This keeps each stage skill from restating the switch.
