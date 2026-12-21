@@ -10,7 +10,9 @@ Make this feature fail. Skip (`skip --reason "no attack surface in diff"`) when
 the diff exposes no routes, untrusted input, concurrency, money, files, or
 limits. Every attempt must be reproducible by a human from the command line: no
 speculation, no unseeded fuzzing. Reproduce an intermittent attempt twice
-before recording it.
+before recording it. Do **not** run the unit/integration test suite here (the
+implementer runs `sdlc-test` before dispatching audits and after fixing breaks);
+execute only targeted probes via `run-probe.sh`.
 
 ## Scope
 

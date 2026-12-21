@@ -35,13 +35,13 @@ while [ $# -gt 0 ]; do
 done
 
 root="$(git rev-parse --show-toplevel)"
+# shellcheck source=lib.sh
+source "$root/.agents/pipeline/scripts/lib.sh"
 dir="$root/.agent/$issue"
 mkdir -p "$dir"
 [ -f "$dir/predecessor.json" ] && [ -z "$base" ] && base="$(jq -r '.head // empty' "$dir/predecessor.json")"
 if [ -z "$base" ]; then
-  manifest="$root/.agents/sdlc.json"
-  branch="main"
-  [ -f "$manifest" ] && branch="$(jq -r '.baseBranch // "main"' "$manifest")"
+  branch="$(sdlc_default_branch)"
   if git rev-parse --verify --quiet "origin/$branch^{commit}" >/dev/null 2>&1; then
     base="$(git merge-base "origin/$branch" "$head")"
   else

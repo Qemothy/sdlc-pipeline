@@ -41,8 +41,11 @@ source it yourself for direct fast-tier shell commands.
    fail, load `sdlc-debug`.
 2. **Green.** Smallest implementation that passes; no drive-by refactor.
 3. **Fast tier** from `sdlc-check`. Red ⇒ fix before committing.
-4. **Commit.** One per slice, `#<issue>` in the message, body only when the
-   *why* is not obvious.
+4. **Commit.** Commit at green fast-tier boundaries with `#<issue>` in the
+   message (body only when the *why* is not obvious). One commit per slice by
+   default, or one commit grouping tightly coupled slices when the fast tier
+   cannot go green until they land together (note grouped slices in
+   `implement.md`).
 
 For a bug fix, prove the regression test red by reverting the fix, then green.
 

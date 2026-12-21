@@ -122,7 +122,7 @@ done
 
 head=""
 case "$status" in
-  pass | fail) head="$(git rev-parse HEAD)" ;;
+  pass | fail | skip) head="$(git rev-parse HEAD)" ;;
 esac
 at="$(date -Iseconds)"
 

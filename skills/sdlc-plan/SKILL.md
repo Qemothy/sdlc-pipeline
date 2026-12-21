@@ -12,7 +12,9 @@ AC without leaving the tree red between slices.
 ## Rules
 
 - **Vertical slices.** Each slice is a behaviour an acceptance criterion can
-  observe, not a layer.
+  observe, not a layer. A slice does not have to equal one commit: if tightly
+  coupled slices share a red→green guard and must land together to keep the fast
+  gate green, mark them as a commit group in `## Slices`.
 - **Test first.** Name each slice's failing test(s) before its files.
 - **Order by risk.** Tenant-scoped and money/data paths first, presentation
   last.

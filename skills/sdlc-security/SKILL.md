@@ -9,7 +9,9 @@ disable-model-invocation: true
 Deep stage. Scope is the diff: skip nothing it touches, audit nothing outside.
 Skip (`skip --reason "no routes, auth, PII, secrets, uploads, or webhooks"`)
 when the diff touches none of those surfaces (the default security audit is
-blocking but non-mandatory, so this skip requires a reason).
+blocking but non-mandatory, so this skip requires a reason). Do **not** run the
+unit/integration test suite here (`sdlc-test` runs before audits); execute only
+targeted requests or probes for the authz matrix and touched security surfaces.
 
 ## 1. Authz matrix
 

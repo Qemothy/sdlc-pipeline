@@ -55,32 +55,78 @@ for arg in "$@"; do
   command+="$(printf '%q ' "$arg")"
 done
 command="${command% }"
+raw_command="$*"
+cmd_args=("$@")
 
-if [ -z "$command_id" ] || [ -z "$category" ]; then
-  sdlc="${root}/.agents/pipeline/bin/sdlc"
-  if [ -x "$sdlc" ]; then
-    while IFS=$'\t' read -r idx icat irun; do
-      [ -n "$idx" ] || continue
-      [ "$irun" = "$command" ] || continue
-      [ -n "$command_id" ] || command_id="$idx"
+# A configured command matches when the invocation is exactly its run string
+# after shell word splitting, or substitutes its `targets` placeholder.
+matches_configured_command() {
+  local irun="$1" itargets="$2" prefix suffix
+  if [ "$irun" = "$command" ]; then
+    return 0
+  fi
+  if command -v python3 >/dev/null 2>&1 \
+    && python3 -c 'import shlex, sys; sys.exit(0 if shlex.split(sys.argv[1]) == sys.argv[2:] else 1)' "$irun" "${cmd_args[@]}" 2>/dev/null; then
+    return 0
+  fi
+  if [ -n "$itargets" ] && [[ "$irun" == *"$itargets"* ]]; then
+    prefix="${irun%%"$itargets"*}"
+    suffix="${irun#*"$itargets"}"
+    if [[ "$command" == "$prefix"*"$suffix" ]] || [[ "$raw_command" == "$prefix"*"$suffix" ]]; then
+      return 0
+    fi
+  fi
+  return 1
+}
+
+sdlc="${root}/.agents/pipeline/bin/sdlc"
+cfg_cmds=""
+if [ -x "$sdlc" ]; then
+  cfg_cmds="$(SDLC_ROOT="$root" "$sdlc" config resolve 2>/dev/null | jq -r '
+    . as $r
+    | (
+        [ (((($r.commands // {}) | to_entries[]) | select(.key != "static"))
+            | .key as $k | .value as $v
+            | if ($v | type) == "string" then {id: $k, key: $k, cat: $k, run: $v, targets: ""}
+              elif ($v | type) == "object" then {id: ($v.id // $k), key: $k, cat: $k, run: ($v.run // ""), targets: ($v.targets // "")}
+              else empty end) ]
+        + [ (if ((($r.commands // {}).static // null) | type) == "array" then
+               (($r.commands // {}).static[]?
+                | if type == "string" then {id: ., key: ., cat: "static", run: ., targets: ""}
+                  elif type == "object" then {id: (.id // "static"), key: (.id // "static"), cat: "static", run: (.run // ""), targets: (.targets // "")}
+                  else empty end)
+             else empty end) ]
+      )
+    | .[] | select(.run != "") | [.id, .key, .cat, .run, .targets] | @tsv
+  ' 2>/dev/null || true)"
+fi
+
+if [ -n "$command_id" ]; then
+  command_found=0
+  while IFS=$'\t' read -r idx ikey icat irun itargets; do
+    [ -n "$idx" ] || continue
+    [ "$idx" = "$command_id" ] || [ "$ikey" = "$command_id" ] || continue
+    command_found=1
+    [ -n "$category" ] || category="$icat"
+    if ! matches_configured_command "$irun" "$itargets"; then
+      echo "evidence: --command-id '$command_id' requires configured command '$irun' (got '$raw_command')" >&2
+      exit 2
+    fi
+    break
+  done <<< "$cfg_cmds"
+  if [ "$command_found" -ne 1 ]; then
+    echo "evidence: --command-id '$command_id' is not a configured command" >&2
+    exit 2
+  fi
+else
+  while IFS=$'\t' read -r idx ikey icat irun itargets; do
+    [ -n "$idx" ] || continue
+    if matches_configured_command "$irun" "$itargets"; then
+      command_id="$idx"
       [ -n "$category" ] || category="$icat"
       break
-    done < <(SDLC_ROOT="$root" "$sdlc" config resolve 2>/dev/null | jq -r '
-      . as $r
-      | [
-          (["unit","integration","e2e","coverageChanged","dependencyAudit","deadCode","architecture","performanceSample","build"] | .[] as $k
-            | select($r.commands[$k] != null)
-            | ($r.commands[$k]) as $v
-            | {id: (if ($v | type) == "string" then $k elif ($v | type) == "object" then ($v.id // $k) else $k end),
-               cat: $k,
-               run: (if ($v | type) == "string" then $v elif ($v | type) == "object" then ($v.run // "") else "" end)})
-          + [($r.commands.static // [])[]?
-            | if type == "string" then {id: ., cat: "static", run: .}
-              else {id: (.id // "static"), cat: "static", run: (.run // "")} end]
-        ]
-      | .[] | select(.run != "") | [.id, .cat, .run] | @tsv
-    ' 2>/dev/null || true)
-  fi
+    fi
+  done <<< "$cfg_cmds"
 fi
 
 set +e
