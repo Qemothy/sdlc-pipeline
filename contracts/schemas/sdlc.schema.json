@@ -209,7 +209,8 @@
                 "required": ["name", "model"],
                 "properties": {
                   "name": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
-                  "model": { "type": "string", "minLength": 1 }
+                  "model": { "type": "string", "minLength": 1 },
+                  "family": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$", "description": "Model family: the vendor that trained the model (openai, anthropic, google, zhipu, ...). Optional; derived from the model name when unset." }
                 },
                 "additionalProperties": false
               }
