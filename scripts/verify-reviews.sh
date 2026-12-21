@@ -53,6 +53,65 @@ superseded)
   ;;
 esac
 
+# Optional arbiter triage report: when present and certifying this round and
+# head with **Verdict:** pass and an empty Action list (FIX), reviewer-level
+# fails on rejected noise are overridden instead of deadlocking the gate.
+arbiter_pass=0
+triage="$dir/review-triage.md"
+if [ -f "$triage" ]; then
+  triage_round="$(grep -m1 -E '^\*\*Round:\*\*' "$triage" || true)"
+  triage_round="${triage_round#\*\*Round:\*\*}"
+  triage_round="${triage_round//\`/}"
+  read -r triage_round _ <<< "$triage_round"
+  if [ "$triage_round" != "$round" ]; then
+    echo "review-gate: reports/review-triage.md is not round $round (says '${triage_round:-none}')" >&2
+    fail=1
+  fi
+
+  triage_head_line="$(grep -m1 -E '^\*\*Head:\*\*' "$triage" || true)"
+  if [ -z "$triage_head_line" ]; then
+    echo "review-gate: reports/review-triage.md has no **Head:** line" >&2
+    fail=1
+  else
+    triage_head="${triage_head_line#\*\*Head:\*\*}"
+    triage_head="${triage_head//\`/}"
+    read -r triage_head _ <<< "$triage_head"
+    if ! git rev-parse --verify --quiet "${triage_head}^{commit}" > /dev/null; then
+      echo "review-gate: reports/review-triage.md head '$triage_head' is not a commit" >&2
+      fail=1
+    elif [ "$(git rev-parse "${triage_head}^{commit}")" != "$reviewed" ]; then
+      echo "review-gate: reports/review-triage.md head does not match reviewed head ($reviewed_short)" >&2
+      fail=1
+    fi
+  fi
+
+  if grep -qE "\*\*Verdict:\*\* *pass" "$triage"; then
+    fix_rows="$(awk '
+      /^## Action list \(FIX\)/ { in_sec=1; next }
+      /^## / { in_sec=0 }
+      in_sec && /^\|/ {
+        if ($0 ~ /^\|[ \t]*#/ || $0 ~ /^\|[ \t:-]+\|/) next
+        stripped = $0
+        gsub(/[| \t—–-]/, "", stripped)
+        if (stripped != "") count++
+      }
+      END { print count + 0 }
+    ' "$triage")"
+    if [ "$fix_rows" -gt 0 ]; then
+      echo "review-gate: reports/review-triage.md says pass but still lists $fix_rows item(s) in Action list (FIX)" >&2
+      fail=1
+    elif [ "$fail" -eq 0 ]; then
+      arbiter_pass=1
+    fi
+  elif grep -qE "\*\*Verdict:\*\* *fix" "$triage"; then
+    echo "review-gate: reports/review-triage.md says fix" >&2
+    fail=1
+  else
+    echo "review-gate: reports/review-triage.md has no **Verdict:** pass|fix" >&2
+    fail=1
+  fi
+fi
+
 for family in "${families[@]}"; do
   report_rel="$(jq -r --arg family "$family" '.reports[$family] // empty' <<< "$round_json")"
   if [ -z "$report_rel" ]; then
@@ -77,8 +136,12 @@ for family in "${families[@]}"; do
   fi
 
   if grep -qE "\*\*Status:\*\* *fail" "$report"; then
-    echo "review-gate: $report_rel says fail" >&2
-    fail=1
+    if [ "$arbiter_pass" -eq 1 ]; then
+      echo "review-gate: $report_rel says fail (overridden by review-triage.md pass)"
+    else
+      echo "review-gate: $report_rel says fail" >&2
+      fail=1
+    fi
   elif ! grep -qE "\*\*Status:\*\* *pass" "$report"; then
     echo "review-gate: $report_rel has no **Status:** pass" >&2
     fail=1
@@ -86,21 +149,24 @@ for family in "${families[@]}"; do
 
   # Every blocking finding must carry a repro: a one-line command or exact
   # code path a human can re-run. A blocking finding without a repro is an
-  # opinion and cannot be verified.
-  no_repro="$(awk -F'|' '
-    /^\|/ {
-      sev = $4; repro = $8
-      gsub(/^[ \t]+|[ \t]+$/, "", sev)
-      gsub(/^[ \t]+|[ \t]+$/, "", repro)
-      if (sev == "blocking" && (repro == "" || repro == "-" || repro == "—" || tolower(repro) == "none")) {
-        print NR ": missing Repro"
+  # opinion and cannot be verified. Skipped when review-triage.md already
+  # overrode the family's fail with **Verdict:** pass.
+  if [ "$arbiter_pass" -ne 1 ]; then
+    no_repro="$(awk -F'|' '
+      /^\|/ {
+        sev = $4; repro = $8
+        gsub(/^[ \t]+|[ \t]+$/, "", sev)
+        gsub(/^[ \t]+|[ \t]+$/, "", repro)
+        if (sev == "blocking" && (repro == "" || repro == "-" || repro == "—" || tolower(repro) == "none")) {
+          print NR ": missing Repro"
+        }
       }
-    }
-  ' "$report" || true)"
-  if [ -n "$no_repro" ]; then
-    echo "review-gate: $report_rel has blocking finding(s) without a Repro command:" >&2
-    printf '%s\n' "$no_repro" >&2
-    fail=1
+    ' "$report" || true)"
+    if [ -n "$no_repro" ]; then
+      echo "review-gate: $report_rel has blocking finding(s) without a Repro command:" >&2
+      printf '%s\n' "$no_repro" >&2
+      fail=1
+    fi
   fi
 
   # A pass report certifies the head, so it cannot still carry a blocking

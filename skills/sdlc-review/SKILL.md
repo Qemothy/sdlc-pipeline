@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Review
 
-Deep stage, after `check`, `test`, `security` and `adversarial` are green.
+Deep stage, after `check`, `test` and every configured audit in `.audits` are green.
 Every configured reviewer family (`.models.reviewerList`; at least
 `.models.minReviewers`, default 2) reads the same frozen diff cold, each in its
 own session. `agents/reviewer.md` owns the report template, severities,
@@ -48,7 +48,7 @@ Prompt (replace placeholders):
 ```text
 Ticket #<issue>. Round: <round>. Mode: <full | fix-verify>. Base: <base sha>. Head: <head sha>.
 Package: .agent/<issue>/review-package.md (diff also in review.diff).
-Context: .agent/<issue>/intake.md, plan.md, reports/test.md, reports/adversarial.md.
+Context: .agent/<issue>/intake.md, plan.md, reports/test.md, and configured audit reports (`reports/<audit-id>.md`).
 Spec: <pointers from intake.md>. Standards: AGENTS.md and the manifest docs paths.
 Report: .agent/<issue>/reports/review-<family>.md
 ```
@@ -60,20 +60,42 @@ interrupt it (`opencode api POST /api/session/<id>/interrupt`), record
 <head> --retry <family>`. Two stalls for one family: record the gap and put the
 round to the human. A stall is never a silent pass.
 
+## Triage (arbiter)
+
+Once every configured family report exists — still on the frozen head, before
+editing any code — dispatch `review-arbiter` once to filter noise from real
+defects and verify blocking repros:
+
+```text
+Ticket #<issue>. Round: <round>. Mode: <full | fix-verify>. Base: <base sha>. Head: <head sha>.
+Package: .agent/<issue>/review-package.md (diff also in review.diff).
+Reports: .agent/<issue>/reports/review-<family>.md (all configured families).
+Context: .agent/<issue>/intake.md.
+Spec: <pointers from intake.md>. Standards: AGENTS.md and the manifest docs paths.
+Output: .agent/<issue>/reports/review-triage.md
+```
+
+Wait for `review-arbiter` to finish. If it ends without a report or hits its
+step cap, interrupt and retry once; a stall is never a silent pass.
+
 ## Aggregate
 
-Write `.agent/<issue>/reports/review.md`:
+Read `.agent/<issue>/reports/review-triage.md` (you do not need to re-read raw
+reviewer reports except to inspect a disputed item) and write
+`.agent/<issue>/reports/review.md`:
 
 1. Round table from `reviews.json`, one column per family (Round | Head |
    <families>); never claim a pass a report does not name.
-2. Re-run each blocking Repro at the frozen head; withdraw one that no longer
-   reproduces. Record recurring false positives with `scripts/gotchas.sh`.
-3. Dedupe by `file:line` + substance within an axis; keep the harshest severity;
-   never rerank `spec` against `standards`.
-4. Every blocking finding is fixed or rebutted in the PR with evidence. Intent
-   disagreements go to `## Review disagreements`.
-5. A source fix moves the head: close the round `fail`, then open the next round
-   at the new head for all configured families.
+2. Copy the arbiter's `## Action list (FIX)`, `## Downgraded`, `## Rejected`,
+   and `## Signal-to-noise by family` tables into `review.md`.
+3. Record recurring false positives from `## Rejected` with `scripts/gotchas.sh`.
+4. Fix **only** items in `## Action list (FIX)`. Never edit source code or open
+   a new review round for `DOWNGRADE` or `REJECT` items. Intent disagreements
+   (including when a reviewer marked `fail` only on rejected items) go to
+   `## Review disagreements` with the arbiter's evidence.
+5. A source fix moves the head: close the round `fail` with `--blocking` for
+   the confirmed `FIX` items, then open the next round at the new head for all
+   configured families.
 
 ## Gate
 
@@ -82,6 +104,11 @@ bash .agents/pipeline/scripts/gate.sh <issue> review pass \
   --artifact .agent/<issue>/reports/review.md
 ```
 
-`gate.sh` runs `verify-reviews.sh` and closes the round; it refuses `pass` unless
-every configured family's report names the round and head and only a
-non-source delta follows.
+`gate.sh` runs `verify-reviews.sh` and closes the round. Reviewers are advisory
+signal and cannot veto on rejected noise: `verify-reviews.sh` requires every
+configured family's report for the round and head, and accepts `pass` when
+`reports/review-triage.md` certifies the same round and head with
+`**Verdict:** pass` and an empty `## Action list (FIX)` (logging any overridden
+reviewer `fail` so it stays visible in `## Review disagreements`). Without a
+triage report, every family report must say `**Status:** pass`. Only a
+non-source delta may follow the reviewed head.

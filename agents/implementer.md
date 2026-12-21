@@ -24,6 +24,9 @@ permissions:
   - action: subagent
     resource: "stage-worker"
     effect: allow
+  - action: subagent
+    resource: "review-arbiter"
+    effect: allow
 {{REVIEWER_SUBAGENTS}}
   - action: skill
     resource: "*"
@@ -39,18 +42,19 @@ You implement exactly one ticket and stop at a ready-to-merge PR.
 Load the stage skills in this order, every time (if the `skill` tool fails in a fresh worktree, read `.agents/pipeline/skills/<stage>/SKILL.md` directly):
 
 `sdlc-intake` → `sdlc-plan` → `sdlc-implement` → `sdlc-check` → `sdlc-test`
-→ `sdlc-security` → `sdlc-adversarial` → `sdlc-ux` → `sdlc-review` →
+→ **Parallel Audit** → `sdlc-review` →
 `sdlc-preview` → `sdlc-smoke` → `sdlc-pr`.
 
 **Context hygiene (delegate heavy artifact stages to `stage-worker`).** Keep
-your own context lean by spawning a `stage-worker` subagent (`spawn → collect
+your own context lean by spawning `stage-worker` subagents (`spawn → collect
 artifact → continue`) at these three artifact boundaries, reading back only the
 resulting artifact files in `.agent/<issue>/`:
 1. **Intake + Plan** (`sdlc-intake` → `sdlc-plan`) → writes `run.json`, `intake.md`, `plan.md`.
-2. **Security + Adversarial** (`sdlc-security` → `sdlc-adversarial`) → writes `reports/security.md`, `reports/adversarial.md`.
+2. **Parallel Audit** — spawn **one independent `stage-worker` subagent per configured audit in parallel** against the same committed `HEAD`, each **read-only on repo source** (writing only its own `.agent/<issue>/` artifacts and stamping its gate). Collect all workers; if any blocking audit fails, apply fixes and regression tests in your main session, commit, and re-run per `contracts/deltas.md`:
+{{AUDITS}}
 3. **Delivery** (`sdlc-preview` → `sdlc-smoke` → `sdlc-pr`) → verifies preview/smoke, opens the draft PR, runs `handoff.sh`.
 
-Run `sdlc-implement`, `sdlc-check`, `sdlc-test`, `sdlc-ux`, and `sdlc-review`
+Run `sdlc-implement`, `sdlc-check`, `sdlc-test`, and `sdlc-review`
 (dispatching the reviewer families and applying fixes) in your main session.
 
 Rules that apply to every stage (the skills do not repeat them):

@@ -211,7 +211,7 @@ printf '{"skills":[]}\n' > "$repo/opencode.json"
 out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
 assert_contains "doctor rejects opencode.json missing pipeline skills" "$out" "opencode.json must list"
 printf '{"skills":[".agents/pipeline/skills"]}\n' > "$repo/opencode.json"
-(cd "$repo" && jq '.models.stageWorker = "openrouter/test/worker"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null)
+(cd "$repo" && jq '.models.stageWorker = "openrouter/test/worker" | .models.arbiter = "openrouter/test/arbiter"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null)
 log="$tmp/opencode-probe.log"; rm -f "$log"
 cat > "$stubbin/opencode" <<'STUB'
 #!/bin/sh
@@ -224,6 +224,7 @@ out="$(cd "$repo" && PATH="$stubbin:$PATH" OPENCODE="$stubbin/opencode" OPENCODE
 assert_eq "doctor --probe-models passes when stub opencode returns tool_use" "$code" 0
 assert_contains "doctor --probe-models logs probed models" "$out" "(tool-call ok)"
 assert_contains "doctor --probe-models covers stageWorker model" "$(cat "$log")" "openrouter/test/worker"
+assert_contains "doctor --probe-models covers arbiter model" "$(cat "$log")" "openrouter/test/arbiter"
 cat > "$stubbin/opencode" <<'STUB'
 #!/bin/sh
 printf '{"error":{"message":"Function tools with reasoning_effort are not supported"}}
@@ -268,6 +269,56 @@ grep -vE '^\| 1 \| spec \| blocking \|' "$repo/.agent/1/reports/review-glm.md" >
 mv "$repo/.agent/1/reports/review-glm.tmp" "$repo/.agent/1/reports/review-glm.md"
 (cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" >/dev/null 2>&1); code=$?
 assert_eq "verify-reviews accepts the pass once the blocking row is withdrawn" "$code" 0
+
+# verify-reviews + review-triage.md (Variant A: arbiter owns pass/fix; reviewers do not veto rejected noise)
+printf '**Reviewer:** glm  **Status:** fail\n**Round:** 1\n**Head:** %s\n| 1 | standards | blocking | regression | src/a.ts:1 | nit | - | rename |\n' "$head" > "$repo/.agent/1/reports/review-glm.md"
+cat > "$repo/.agent/1/reports/review-triage.md" <<EOF
+**Arbiter:** review-arbiter  **Verdict:** pass
+**Round:** 1
+**Head:** $head
+
+## Action list (FIX)
+| # | Sources | Axis | File:line | Verified Repro | Minimal Fix |
+|---|---------|------|-----------|----------------|-------------|
+
+## Rejected (noise / false positive / out of scope)
+| # | Sources | Axis | File:line | Reason & evidence |
+|---|---------|------|-----------|-------------------|
+| 1 | glm:1 | standards | src/a.ts:1 | Style preference without repro |
+EOF
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" 2>&1)"; code=$?
+assert_eq "verify-reviews accepts reviewer fail when review-triage.md certifies pass" "$code" 0
+assert_contains "verify-reviews logs arbiter override for failed reviewer" "$out" "overridden by review-triage.md pass"
+cat > "$repo/.agent/1/reports/review-triage.md" <<EOF
+**Arbiter:** review-arbiter  **Verdict:** pass
+**Round:** 1
+**Head:** $head
+
+## Action list (FIX)
+| # | Sources | Axis | File:line | Verified Repro | Minimal Fix |
+|---|---------|------|-----------|----------------|-------------|
+| 1 | glm:1 | spec | src/a.ts:1 | pytest | fix bug |
+EOF
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" 2>&1 || true)"
+assert_contains "verify-reviews rejects triage pass with non-empty FIX table" "$out" "says pass but still lists 1 item"
+sed -i 's/\*\*Verdict:\*\* pass/**Verdict:** fix/' "$repo/.agent/1/reports/review-triage.md"
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" 2>&1 || true)"
+assert_contains "verify-reviews rejects triage fix verdict" "$out" "review-triage.md says fix"
+cat > "$repo/.agent/1/reports/review-triage.md" <<EOF
+**Arbiter:** review-arbiter  **Verdict:** pass
+**Round:** 2
+**Head:** $head
+
+## Action list (FIX)
+| # | Sources | Axis | File:line | Verified Repro | Minimal Fix |
+|---|---------|------|-----------|----------------|-------------|
+EOF
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" 2>&1 || true)"
+assert_contains "verify-reviews rejects triage report from wrong round" "$out" "review-triage.md is not round 1"
+sed -i 's/\*\*Round:\*\* 2/**Round:** 1/' "$repo/.agent/1/reports/review-triage.md"
+rm -f "$repo/.agent/1/reports/review-qwen.md"
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" 2>&1 || true)"
+assert_contains "verify-reviews still requires every reviewer report even on triage pass" "$out" "missing .agent/1/reports/review-qwen.md"
 
 # ---------- ac-trace ----------
 repo="$(new_repo actrace)"
@@ -686,7 +737,107 @@ repo="$(new_repo stage-worker-render)"
 assert_eq "render-agents creates stage-worker.md" "$( [ -f "$repo/.opencode/agents/stage-worker.md" ] && echo yes || echo no )" "yes"
 assert_contains "stage-worker uses configured stageWorker model" "$(cat "$repo/.opencode/agents/stage-worker.md")" "model: openrouter/test/worker"
 assert_contains "implementer allows stage-worker subagent" "$(cat "$repo/.opencode/agents/implementer.md")" 'resource: "stage-worker"'
+assert_contains "implementer renders default security audit" "$(cat "$repo/.opencode/agents/implementer.md")" '`security` (skill `sdlc-security`, mandatory, blocking)'
+assert_contains "implementer renders default adversarial audit" "$(cat "$repo/.opencode/agents/implementer.md")" '`adversarial` (skill `sdlc-adversarial`, blocking)'
+assert_contains "implementer renders default ux audit" "$(cat "$repo/.opencode/agents/implementer.md")" '`ux` (skill `sdlc-ux`, blocking)'
+assert_contains "implementer renders default code-simplification audit" "$(cat "$repo/.opencode/agents/implementer.md")" '`code-simplification` (skill `sdlc-code-simplification`, blocking)'
 assert_contains "stage-worker denies nested subagents" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'action: subagent'
+assert_contains "stage-worker documents parallel audit read-only rule" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'Parallel audit mode'
+
+# gate.sh handles concurrent writes without losing gate entries
+repo="$(new_repo gate-concurrent)"
+mkdir -p "$repo/.agent/1/reports"
+printf 'sec\n' > "$repo/.agent/1/reports/security.md"
+printf 'adv\n' > "$repo/.agent/1/reports/adversarial.md"
+printf 'ux\n' > "$repo/.agent/1/reports/ux.md"
+printf 'simp\n' > "$repo/.agent/1/reports/code-simplification.md"
+(
+  cd "$repo" || exit
+  bash .agents/pipeline/scripts/gate.sh 1 security pass --artifact .agent/1/reports/security.md >/dev/null &
+  p1=$!
+  bash .agents/pipeline/scripts/gate.sh 1 adversarial pass --artifact .agent/1/reports/adversarial.md >/dev/null &
+  p2=$!
+  bash .agents/pipeline/scripts/gate.sh 1 ux pass --artifact .agent/1/reports/ux.md >/dev/null &
+  p3=$!
+  bash .agents/pipeline/scripts/gate.sh 1 code-simplification pass --artifact .agent/1/reports/code-simplification.md >/dev/null &
+  p4=$!
+  wait "$p1" "$p2" "$p3" "$p4"
+)
+assert_eq "concurrent gate.sh preserves security status" "$(jq -r '.security.status // ""' "$repo/.agent/1/reports/gates.json")" "pass"
+assert_eq "concurrent gate.sh preserves adversarial status" "$(jq -r '.adversarial.status // ""' "$repo/.agent/1/reports/gates.json")" "pass"
+assert_eq "concurrent gate.sh preserves ux status" "$(jq -r '.ux.status // ""' "$repo/.agent/1/reports/gates.json")" "pass"
+assert_eq "concurrent gate.sh preserves code-simplification status" "$(jq -r '."code-simplification".status // ""' "$repo/.agent/1/reports/gates.json")" "pass"
+
+# modular parallel audits (.audits in manifest): override defaults, remove built-ins, add custom skill or instructions file
+repo="$(new_repo custom-audits)"
+mkdir -p "$repo/.agents/adapters" "$repo/docs/agents/audits"
+cp -a "$pipeline/conformance/fixtures/adapters/." "$repo/.agents/adapters/"
+printf '# Custom audit instructions\n' > "$repo/docs/agents/audits/custom-check.md"
+(cd "$repo" && jq '.audits = [{"id":"custom-blocking","skill":"my-custom-skill","blocking":true,"description":"Custom blocking audit"},{"id":"custom-advisory","instructions":"docs/agents/audits/custom-check.md","blocking":false}]' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+assert_contains "render-agents adds custom audit skill to stage-worker" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'resource: "my-custom-skill"'
+assert_contains "render-agents lists blocking custom audit in implementer" "$(cat "$repo/.opencode/agents/implementer.md")" '`custom-blocking` (skill `my-custom-skill`, blocking)'
+assert_contains "render-agents lists instructions-based advisory audit in implementer" "$(cat "$repo/.opencode/agents/implementer.md")" '`custom-advisory` (instructions `docs/agents/audits/custom-check.md`, advisory)'
+assert_not_contains "overriding .audits removes omitted built-in security audit" "$(cat "$repo/.opencode/agents/implementer.md")" '`security` (skill `sdlc-security`'
+stubbin="$repo/.stubbin"; mkdir -p "$stubbin"; printf '#!/bin/sh\nexit 0\n' > "$stubbin/bun"; chmod +x "$stubbin/bun"
+(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor >/dev/null 2>&1); code=$?
+assert_eq "doctor accepts valid modular audits (skill + instructions)" "$code" 0
+
+# gate.sh accepts configured audits (pass and skip) and rejects removed/unconfigured ones
+mkdir -p "$repo/.agent/1/reports"
+printf 'blk ok\n' > "$repo/.agent/1/reports/custom-blocking.md"
+printf 'adv note\n' > "$repo/.agent/1/reports/custom-advisory.md"
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 custom-blocking pass --artifact .agent/1/reports/custom-blocking.md >/dev/null 2>&1); code=$?
+assert_eq "gate.sh accepts pass for configured custom audit" "$code" 0
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 custom-advisory skip --reason "not applicable" >/dev/null 2>&1); code=$?
+assert_eq "gate.sh accepts reasoned skip for configured custom audit" "$code" 0
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 security pass --artifact .agent/1/reports/custom-advisory.md >/dev/null 2>&1); code=$?
+assert_eq "gate.sh rejects built-in audit removed from .audits" "$code" 1
+
+# verify-handoff.sh enforces configured audits (missing, blocking fail vs advisory fail; removed security not required)
+out="$(cd "$repo" && printf '{"status":"running","startedAt":"2026-01-01T00:00:00Z"}\n' > .agent/1/run.json && printf '{}\n' > .agent/1/reports/gates.json && bash .agents/pipeline/scripts/verify-handoff.sh 1 2>&1 || true)"
+assert_contains "verify-handoff flags missing configured custom audit" "$out" "custom-blocking"
+assert_contains "verify-handoff flags missing advisory custom audit" "$out" "custom-advisory"
+assert_not_contains "verify-handoff does not require removed security audit" "$out" "security"
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 custom-blocking fail --artifact .agent/1/reports/custom-blocking.md >/dev/null 2>&1)
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 custom-advisory fail --artifact .agent/1/reports/custom-advisory.md >/dev/null 2>&1)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-handoff.sh 1 2>&1 || true)"
+assert_contains "verify-handoff blocks on failing blocking custom audit" "$out" "custom-blocking: fail"
+assert_not_contains "verify-handoff allows fail on advisory custom audit" "$out" "custom-advisory: fail"
+
+# doctor rejects core stage collision, duplicate ids, missing skill/instructions, and missing instructions file
+(cd "$repo" && jq '.audits = [{"id":"review","skill":"my-rev"}]' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "doctor rejects audit colliding with core stage" "$out" "collides with core stage"
+(cd "$repo" && jq '.audits = [{"id":"dup","skill":"a"},{"id":"dup","skill":"b"}]' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "doctor rejects duplicate audit ids" "$out" "duplicate audit id"
+(cd "$repo" && jq '.audits = [{"id":"no-src"}]' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "doctor requires skill or instructions on audit" "$out" "must specify skill and/or instructions"
+(cd "$repo" && jq '.audits = [{"id":"bad-path","instructions":"docs/agents/audits/missing.md"}]' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "doctor flags missing audit instructions file" "$out" "audit instructions file not found"
+
+# render-agents renders review-arbiter (fallback + explicit model) and doctor enforces independence
+repo="$(new_repo review-arbiter-render)"
+first_reviewer_model="$(jq -r 'if (.models.reviewers | type) == "array" then .models.reviewers[0].model else (.models.reviewers | to_entries[0].value) end' "$repo/.agents/sdlc.json")"
+(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+assert_eq "render-agents creates review-arbiter.md" "$( [ -f "$repo/.opencode/agents/review-arbiter.md" ] && echo yes || echo no )" "yes"
+assert_contains "review-arbiter falls back to first reviewer model" "$(cat "$repo/.opencode/agents/review-arbiter.md")" "model: $first_reviewer_model"
+assert_contains "implementer allows review-arbiter subagent" "$(cat "$repo/.opencode/agents/implementer.md")" 'resource: "review-arbiter"'
+assert_contains "review-arbiter denies nested subagents" "$(cat "$repo/.opencode/agents/review-arbiter.md")" 'action: subagent'
+(cd "$repo" && jq '.models.planner = "openrouter/test/planner-only"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+assert_contains "review-arbiter prefers an independent planner model" "$(cat "$repo/.opencode/agents/review-arbiter.md")" "model: openrouter/test/planner-only"
+(cd "$repo" && jq '.models.arbiter = "openrouter/test/arbiter"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+assert_contains "review-arbiter uses configured models.arbiter" "$(cat "$repo/.opencode/agents/review-arbiter.md")" "model: openrouter/test/arbiter"
+impl_model="$(jq -r '.models.implementer' "$repo/.agents/sdlc.json")"
+(cd "$repo" && jq --arg m "$impl_model" '.models.arbiter = $m' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "doctor rejects models.arbiter matching implementer" "$out" "models.arbiter uses the implementer model"
+(cd "$repo" && jq --arg m "$first_reviewer_model" '.models.arbiter = $m' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "doctor rejects models.arbiter matching a reviewer" "$out" "models.arbiter uses reviewer model"
 
 # evidence.sh stays quiet on pass and tails on fail
 repo="$(new_repo evidence-quiet)"

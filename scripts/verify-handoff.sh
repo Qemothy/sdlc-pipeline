@@ -31,9 +31,13 @@ if [ "$run_status" = "ready" ] && [ -z "$(jq -r '.handoffAt // empty' "$run")" ]
   fail=1
 fi
 
-# The ledger is the run index: every canonical stage must be present, and no
-# unknown stage may stand in for one that was skipped.
-required_stages='["intake","plan","implement","check","test","security","adversarial","ux","review","preview","smoke","pr"]'
+# The ledger is the run index: every core stage plus every configured audit
+# must be present, and no unknown stage may stand in for one that was skipped.
+audits_json="$(sdlc_config_get ".audits" "[]")"
+audit_all="$(printf '%s' "$audits_json" | jq -c '[.[]? | select(type == "object" and (.id | type) == "string") | .id]' 2>/dev/null || echo '[]')"
+audit_mandatory="$(printf '%s' "$audits_json" | jq -c '[.[]? | select(type == "object" and (.id | type) == "string" and .enabled != false and .mandatory == true) | .id]' 2>/dev/null || echo '[]')"
+audit_optional="$(printf '%s' "$audits_json" | jq -c '[.[]? | select(type == "object" and (.id | type) == "string" and (.enabled == false or (.mandatory != true and .blocking != false))) | .id]' 2>/dev/null || echo '[]')"
+required_stages="$(jq -cn --argjson c "$audit_all" '["intake","plan","implement","check","test","review","preview","smoke","pr"] + $c')"
 missing_stages="$(jq -r --argjson required "$required_stages" '$required - keys | .[]' "$gates")"
 if [ -n "$missing_stages" ]; then
   printf 'handoff: missing gate stage(s):\n%s\n' "$missing_stages" >&2
@@ -170,8 +174,8 @@ fi
 # Every mandatory gate is pass; the optional stages are pass or a reasoned
 # skip. A preview skip is only the docs-only marker. A skipped mandatory gate
 # (an edited ledger) is not a certification.
-mandatory_gates='["intake","plan","implement","check","test","security","review","pr"]'
-optional_gates='["adversarial","ux","preview","smoke"]'
+mandatory_gates="$(jq -cn --argjson c "$audit_mandatory" '["intake","plan","implement","check","test","review","pr"] + $c')"
+optional_gates="$(jq -cn --argjson c "$audit_optional" '["preview","smoke"] + $c')"
 not_passed="$(jq -r --argjson m "$mandatory_gates" '
   to_entries[]
   | select(.key as $k | $m | index($k))
@@ -230,7 +234,7 @@ has_passing_test_evidence() {
   ' "$manifest" >/dev/null
 }
 
-final_gates='["check","test","security","adversarial","ux","review","preview","smoke"]'
+final_gates="$(jq -cn --argjson c "$audit_all" '["check","test","review","preview","smoke"] + $c')"
 stale=""
 while IFS=$'\t' read -r key gate_head; do
   [ -n "$key" ] || continue

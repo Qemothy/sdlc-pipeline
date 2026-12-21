@@ -23,12 +23,27 @@ case "$status" in
     ;;
 esac
 
-# The canonical stages. A typo must not invent a gate that handoff never sees.
+root="$(git rev-parse --show-toplevel)"
+
+# The 9 core stages plus any audit declared in resolved .audits (defaults to
+# security, adversarial, ux, code-simplification). A typo must not invent a gate
+# that handoff never sees.
+is_audit=0
+audit_enabled=true
+audit_mandatory=false
 case "$stage" in
-  intake | plan | implement | check | test | security | adversarial | ux | review | preview | smoke | pr) ;;
+  intake | plan | implement | check | test | review | preview | smoke | pr) ;;
   *)
-    echo "gate: unknown stage '$stage' (intake|plan|implement|check|test|security|adversarial|ux|review|preview|smoke|pr)" >&2
-    exit 1
+    audits_json="$(sdlc_config_get ".audits" "[]")"
+    audit_entry="$(printf '%s' "$audits_json" | jq -c --arg s "$stage" '[.[]? | select(type == "object" and .id == $s)] | first // empty' 2>/dev/null || true)"
+    if [ -n "$audit_entry" ]; then
+      is_audit=1
+      audit_enabled="$(printf '%s' "$audit_entry" | jq -r 'if .enabled == false then "false" else "true" end')"
+      audit_mandatory="$(printf '%s' "$audit_entry" | jq -r 'if .mandatory == true then "true" else "false" end')"
+    else
+      echo "gate: unknown stage '$stage' (core stages or a configured .audits[].id)" >&2
+      exit 1
+    fi
     ;;
 esac
 
@@ -52,35 +67,42 @@ while [ $# -gt 0 ]; do
 done
 
 # A mandatory gate is never skipped: an honest stop is `blocked`. Only the
-# optional stages, and a preview on an intended docs-only change, may record
-# `skip`, and always with a reason.
+# optional stages, non-mandatory (or disabled) audits, and a preview on an
+# intended docs-only change, may record `skip`, and always with a reason.
 if [ "$status" = "skip" ]; then
   if [ -z "$reason" ]; then
     echo "gate: skip needs --reason" >&2
     exit 1
   fi
-  case "$stage" in
-  ux | smoke | adversarial) ;;
-  preview)
-    if ! printf '%s' "$reason" | grep -qi 'docs-only'; then
-      _gate_profile="$(sdlc_config_get ".profile" "web-app")"
-      _gate_tier="$(sdlc_config_get ".environment.tier" "ephemeral")"
-      case "$_gate_profile" in
-        library | cli) ;;
-        *)
-          if [ "$_gate_tier" != "none" ]; then
-            echo "gate: preview skip is only for an intended docs-only change or a profile/tier without previews; name 'docs-only' in the reason" >&2
-            exit 1
-          fi
-          ;;
-      esac
+  if [ "$is_audit" -eq 1 ]; then
+    if [ "$audit_enabled" = "true" ] && [ "$audit_mandatory" = "true" ]; then
+      echo "gate: $stage is a mandatory gate and cannot be skipped; record blocked with the reason, or pass it" >&2
+      exit 1
     fi
-    ;;
-  *)
-    echo "gate: $stage is a mandatory gate and cannot be skipped; record blocked with the reason, or pass it" >&2
-    exit 1
-    ;;
-  esac
+  else
+    case "$stage" in
+    smoke) ;;
+    preview)
+      if ! printf '%s' "$reason" | grep -qi 'docs-only'; then
+        _gate_profile="$(sdlc_config_get ".profile" "web-app")"
+        _gate_tier="$(sdlc_config_get ".environment.tier" "ephemeral")"
+        case "$_gate_profile" in
+          library | cli) ;;
+          *)
+            if [ "$_gate_tier" != "none" ]; then
+              echo "gate: preview skip is only for an intended docs-only change or a profile/tier without previews; name 'docs-only' in the reason" >&2
+              exit 1
+            fi
+            ;;
+        esac
+      fi
+      ;;
+    *)
+      echo "gate: $stage is a mandatory gate and cannot be skipped; record blocked with the reason, or pass it" >&2
+      exit 1
+      ;;
+    esac
+  fi
 fi
 
 if [ "$status" = "pass" ] && [ ${#artifacts[@]} -eq 0 ]; then
@@ -88,25 +110,23 @@ if [ "$status" = "pass" ] && [ ${#artifacts[@]} -eq 0 ]; then
   exit 1
 fi
 
-root="$(git rev-parse --show-toplevel)"
-
 # A stage disabled by the manifest cannot be stamped pass: record skip with a
 # reason instead. This keeps each stage skill from restating the switch.
 if [ "$status" = "pass" ]; then
-  case "$stage" in
-  ux | smoke | adversarial)
-    if [ "$(sdlc_manifest_get ".gates.$stage" "")" = "false" ]; then
-      echo "gate: $stage is disabled by .gates.$stage=false; record a skip with a reason" >&2
+  if [ "$is_audit" -eq 1 ]; then
+    if [ "$audit_enabled" = "false" ]; then
+      echo "gate: $stage is disabled (enabled=false or .gates.$stage=false); record a skip with a reason" >&2
       exit 1
     fi
-    ;;
-  esac
+  elif [ "$stage" = "smoke" ] && [ "$(sdlc_manifest_get ".gates.smoke" "")" = "false" ]; then
+    echo "gate: smoke is disabled by .gates.smoke=false; record a skip with a reason" >&2
+    exit 1
+  fi
 fi
 
 dir="$root/.agent/$issue/reports"
 file="$dir/gates.json"
 mkdir -p "$dir"
-[ -f "$file" ] || echo '{}' > "$file"
 
 for artifact in "${artifacts[@]}"; do
   if [ ! -f "$artifact" ]; then
@@ -145,20 +165,47 @@ if [ ${#artifacts[@]} -gt 0 ]; then
   artifacts_json="$(printf '%s\n' "${artifacts[@]}" | jq -R . | jq -s .)"
 fi
 
-tmp="$(mktemp)"
-jq \
-  --arg stage "$stage" \
-  --arg status "$status" \
-  --arg at "$at" \
-  --arg head "$head" \
-  --arg reason "$reason" \
-  --argjson artifacts "$artifacts_json" \
-  '
-  .[$stage] = ((.[$stage] // {}) + {status: $status, at: $at}
-    + (if $head == "" then {} else {head: $head} end)
-    + (if $reason == "" then {} else {reason: $reason} end)
-    + (if ($artifacts | length) > 0 then {artifacts: $artifacts} else {} end))
-  ' "$file" > "$tmp"
-mv "$tmp" "$file"
+update_gates_file() {
+  [ -f "$file" ] || echo '{}' > "$file"
+  local tmp
+  tmp="$(mktemp "$dir/.gates.json.XXXXXX")"
+  jq \
+    --arg stage "$stage" \
+    --arg status "$status" \
+    --arg at "$at" \
+    --arg head "$head" \
+    --arg reason "$reason" \
+    --argjson artifacts "$artifacts_json" \
+    '
+    .[$stage] = ((.[$stage] // {}) + {status: $status, at: $at}
+      + (if $head == "" then {} else {head: $head} end)
+      + (if $reason == "" then {} else {reason: $reason} end)
+      + (if ($artifacts | length) > 0 then {artifacts: $artifacts} else {} end))
+    ' "$file" > "$tmp"
+  mv "$tmp" "$file"
+}
+
+lockfile="$dir/.gates.lock"
+if command -v flock >/dev/null 2>&1; then
+  (
+    flock -x 9
+    update_gates_file
+  ) 9>"$lockfile"
+else
+  lockdir="$dir/.gates.lock.d"
+  waited=0
+  while ! mkdir "$lockdir" 2>/dev/null; do
+    sleep 0.05
+    waited=$((waited + 1))
+    if [ "$waited" -ge 200 ]; then
+      echo "gate: timed out waiting for lock $lockdir" >&2
+      exit 1
+    fi
+  done
+  rc=0
+  update_gates_file || rc=$?
+  rmdir "$lockdir" 2>/dev/null || true
+  [ "$rc" -eq 0 ] || exit "$rc"
+fi
 
 echo "gate: $stage $status at $at${head:+ head $head}"

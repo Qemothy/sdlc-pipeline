@@ -19,7 +19,9 @@ root="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 fail=0
 err() { echo "lint-skills: $*" >&2; fail=1; }
 
-stages="intake plan implement check test security adversarial ux review preview smoke pr"
+core_stages="intake plan implement check test review preview smoke pr"
+builtin_audits="security adversarial ux code-simplification"
+stages="$core_stages $builtin_audits"
 
 for dir in "$root"/skills/*/; do
   [ -d "$dir" ] || continue
@@ -60,9 +62,13 @@ for dir in "$root"/skills/*/; do
       if ! grep -qE "gate\.sh [^ ]+ $stage_name " "$skill"; then
         err "skills/$name: no gate.sh call stamping stage '$stage_name'"
       fi
-      if ! grep -q "$stage_name" "$root/scripts/gate.sh"; then
-        err "skills/$name: stage '$stage_name' is not in gate.sh's canonical stage list"
-      fi
+      case " $core_stages " in
+      *" $stage_name "*)
+        if ! grep -q "$stage_name" "$root/scripts/gate.sh"; then
+          err "skills/$name: core stage '$stage_name' is not in gate.sh's stage list"
+        fi
+        ;;
+      esac
       ;;
     esac
     ;;
