@@ -63,15 +63,19 @@ inside its worktree.
 Commit the pipeline, manifest and adapters first: a worktree checks out the
 committed base, not your working tree.
 
-1. Prepare the isolated worktree and orchestrator `run.json`:
+1. Resolve the configured base branch once from `.agents/sdlc.json` (never read
+   `core-defaults.json` directly), then prepare the isolated worktree and
+   orchestrator `run.json`:
 
 ```sh
-bash .agents/pipeline/scripts/launch-ticket.sh <id> "<title>" <base> [<dependsOn-csv>]
+BASE_BRANCH="$(.agents/pipeline/bin/sdlc config get .baseBranch main)"
+bash .agents/pipeline/scripts/launch-ticket.sh <id> "<title>" [<base>] [<dependsOn-csv>]
 ```
 
-The script refuses a live run, archives any previous attempt, creates an
-isolated git worktree at `<base>`, initializes submodules, and records
-`worktree-path` and `run.json`.
+Omit `<base>` for root tickets (defaults to `origin/$BASE_BRANCH`, or `$BASE_BRANCH`
+when no remote tracking ref exists). The script refuses a live run, archives any
+previous attempt, creates an isolated git worktree at `<base>`, initializes
+submodules, and records `worktree-path` and `run.json`.
 
 2. Spawn the `implementer` **as a subagent** (`subagent` tool,
 `agent: "implementer"`) — never as a detached standalone `opencode run`

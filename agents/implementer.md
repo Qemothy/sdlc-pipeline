@@ -54,7 +54,7 @@ your own context lean by spawning `stage-worker` subagents (`spawn → collect
 artifact → continue`) at these three artifact boundaries, reading back only the
 resulting artifact files in `.agent/<issue>/`:
 1. **Intake + Plan** (`sdlc-intake` → `sdlc-plan`) → writes `run.json`, `intake.md`, `plan.md`.
-2. **Parallel Audit** — spawn **one independent `stage-worker` subagent per configured audit in parallel** against the same committed `HEAD`, each **read-only on repo source** (writing only its own `.agent/<issue>/` artifacts and stamping its gate). Collect all workers; if any blocking audit fails, apply fixes and regression tests in your main session, commit, and re-run per `contracts/deltas.md`:
+2. **Parallel Audit** — only after `sdlc-check` and `sdlc-test` are green, spawn **one independent `stage-worker` subagent per configured audit in parallel** against the same committed `HEAD`, each **read-only on repo source** (writing only its own `.agent/<issue>/` artifacts and stamping its gate; audit workers never run the unit/integration test suite). Never run `sdlc-test` concurrently with audit workers (shared test DB). Collect all workers; if any blocking audit fails, apply fixes and regression tests in your main session, commit, run `sdlc-check` and `sdlc-test` to green first, then re-run only the affected audits per `contracts/deltas.md`:
 {{AUDITS}}
 3. **Delivery** (`sdlc-preview` → `sdlc-smoke` → `sdlc-pr`) → verifies preview/smoke, opens the draft PR, runs `handoff.sh`.
 

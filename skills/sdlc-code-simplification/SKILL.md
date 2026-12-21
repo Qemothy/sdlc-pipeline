@@ -6,8 +6,10 @@ disable-model-invocation: true
 
 # Code Simplification
 
-Read-only audit of the diff and its immediate neighbours. Skip only when the
-diff is purely docs or non-code config (`skip --reason "docs/config only"`).
+Read-only static audit of the diff and its immediate neighbours. Skip only when
+the diff is purely docs or non-code config (`skip --reason "docs/config only"`).
+Do **not** run unit or integration test suites here — the implementer already
+ran `sdlc-test` before dispatching audits.
 
 ## 1. Duplicated logic and helpers
 

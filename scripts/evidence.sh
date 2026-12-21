@@ -55,31 +55,61 @@ for arg in "$@"; do
   command+="$(printf '%q ' "$arg")"
 done
 command="${command% }"
+raw_command="$*"
 
-if [ -z "$command_id" ] || [ -z "$category" ]; then
-  sdlc="${root}/.agents/pipeline/bin/sdlc"
-  if [ -x "$sdlc" ]; then
-    while IFS=$'\t' read -r idx icat irun; do
+sdlc="${root}/.agents/pipeline/bin/sdlc"
+if [ -x "$sdlc" ]; then
+  cfg_cmds="$(SDLC_ROOT="$root" "$sdlc" config resolve 2>/dev/null | jq -r '
+    . as $r
+    | (
+        ["unit","integration","e2e","coverageChanged","dependencyAudit","deadCode","architecture","performanceSample","build"]
+        | map(. as $k
+          | select($r.commands[$k] != null)
+          | ($r.commands[$k]) as $v
+          | {id: (if ($v | type) == "string" then $k elif ($v | type) == "object" then ($v.id // $k) else $k end),
+             cat: $k,
+             run: (if ($v | type) == "string" then $v elif ($v | type) == "object" then ($v.run // "") else "" end),
+             targets: (if ($v | type) == "object" then ($v.targets // "") else "" end)})
+      ) + [
+        ($r.commands.static // [])[]?
+        | if type == "string" then {id: ., cat: "static", run: ., targets: ""}
+          else {id: (.id // "static"), cat: "static", run: (.run // ""), targets: (.targets // "")} end
+      ]
+    | .[] | select(.run != "") | [.id, .cat, .run, .targets] | @tsv
+  ' 2>/dev/null || true)"
+
+  if [ -n "$command_id" ]; then
+    while IFS=$'\t' read -r idx icat irun itargets; do
       [ -n "$idx" ] || continue
-      [ "$irun" = "$command" ] || continue
-      [ -n "$command_id" ] || command_id="$idx"
+      [ "$idx" = "$command_id" ] || continue
       [ -n "$category" ] || category="$icat"
+      matched=0
+      if [ "$irun" = "$command" ] || [ "$irun" = "$raw_command" ]; then
+        matched=1
+      elif command -v python3 >/dev/null 2>&1 && python3 -c 'import shlex, sys; sys.exit(0 if shlex.split(sys.argv[1]) == sys.argv[2:] else 1)' "$irun" "$@" 2>/dev/null; then
+        matched=1
+      elif [ -n "$itargets" ] && [[ "$irun" == *"$itargets"* ]]; then
+        prefix="${irun%%"$itargets"*}"
+        suffix="${irun#*"$itargets"}"
+        if { [[ "$command" == "$prefix"*"$suffix" ]] || [[ "$raw_command" == "$prefix"*"$suffix" ]]; }; then
+          matched=1
+        fi
+      fi
+      if [ "$matched" -ne 1 ]; then
+        echo "evidence: --command-id '$command_id' requires configured command '$irun' (got '$raw_command')" >&2
+        exit 2
+      fi
       break
-    done < <(SDLC_ROOT="$root" "$sdlc" config resolve 2>/dev/null | jq -r '
-      . as $r
-      | [
-          (["unit","integration","e2e","coverageChanged","dependencyAudit","deadCode","architecture","performanceSample","build"] | .[] as $k
-            | select($r.commands[$k] != null)
-            | ($r.commands[$k]) as $v
-            | {id: (if ($v | type) == "string" then $k elif ($v | type) == "object" then ($v.id // $k) else $k end),
-               cat: $k,
-               run: (if ($v | type) == "string" then $v elif ($v | type) == "object" then ($v.run // "") else "" end)})
-          + [($r.commands.static // [])[]?
-            | if type == "string" then {id: ., cat: "static", run: .}
-              else {id: (.id // "static"), cat: "static", run: (.run // "")} end]
-        ]
-      | .[] | select(.run != "") | [.id, .cat, .run] | @tsv
-    ' 2>/dev/null || true)
+    done <<< "$cfg_cmds"
+  elif [ -z "$category" ]; then
+    while IFS=$'\t' read -r idx icat irun _itargets; do
+      [ -n "$idx" ] || continue
+      if [ "$irun" = "$command" ] || [ "$irun" = "$raw_command" ]; then
+        command_id="$idx"
+        category="$icat"
+        break
+      fi
+    done <<< "$cfg_cmds"
   fi
 fi
 

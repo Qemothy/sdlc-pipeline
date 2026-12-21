@@ -676,12 +676,20 @@ assert_contains "sdlc init scaffolds suggested commands" "$(jq -r '.commands.sta
 assert_eq "config resolve merges pack path patterns" "$(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc config resolve | jq -r '.paths.tests | map(select(. == "**/test_*.py")) | length')" "1"
 assert_contains "config explain names pack sources" "$(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc config explain .paths.tests | jq -c .sources)" "pack:python"
 
-# evidence command id/category
+# evidence command id/category and configured-command enforcement
 repo="$(new_repo evidence)"
+(cd "$repo" && jq '.commands.unit = "bash -c '\''exit 0'\''"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
 mkdir -p "$repo/.agent/1/evidence"
 (cd "$repo" && bash .agents/pipeline/scripts/evidence.sh 1 unit-run --category unit --command-id unit -- bash -c 'exit 0' >/dev/null 2>&1); code=$?
-assert_eq "evidence records category and command id" "$code" 0
+assert_eq "evidence records category and command id when command matches config" "$code" 0
 assert_eq "evidence manifest keeps command category" "$(jq -r 'select(.category=="unit" and .commandId=="unit") | .category' "$repo/.agent/1/evidence/manifest.jsonl")" "unit"
+out="$(cd "$repo" && bash .agents/pipeline/scripts/evidence.sh 1 unit-spoof --category unit --command-id unit -- true 2>&1)"; code=$?
+assert_eq "evidence rejects substituted command for configured command-id" "$code" 2
+assert_contains "evidence mismatch names configured command" "$out" "requires configured command"
+
+# gate.sh stamps head on skip too
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 ux skip --reason "no ui" >/dev/null 2>&1); code=$?
+assert_eq "gate skip records head" "$(jq -r '.ux.head // ""' "$repo/.agent/1/reports/gates.json")" "$(git -C "$repo" rev-parse HEAD)"
 
 # portability lint
 out="$(bash "$pipeline/scripts/check-portability.sh" "$pipeline" 2>&1)"; code=$?

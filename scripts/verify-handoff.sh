@@ -202,6 +202,10 @@ has_passing_test_evidence() {
 }
 
 final_gates="$(jq -cn --argjson c "$audit_all" '["check","test","review","preview","smoke"] + $c')"
+disabled_gates="$(printf '%s' "$audits_json" | jq -c '[.[]? | select(type == "object" and (.id | type) == "string" and .enabled == false) | .id]' 2>/dev/null || echo '[]')"
+if [ "$(sdlc_manifest_get ".gates.smoke" "")" = "false" ]; then
+  disabled_gates="$(jq -cn --argjson d "$disabled_gates" '$d + ["smoke"]')"
+fi
 stale=""
 while IFS=$'\t' read -r key gate_head; do
   [ -n "$key" ] || continue
@@ -223,10 +227,10 @@ while IFS=$'\t' read -r key gate_head; do
     stale+="$key: $gate_head ($kind delta after the gate)"$'\n'
     ;;
   esac
-done < <(jq -r --argjson final "$final_gates" '
+done < <(jq -r --argjson final "$final_gates" --argjson disabled "$disabled_gates" '
   to_entries[]
   | select(.key as $key | $final | index($key))
-  | select(.value.status == "pass")
+  | select((.value.status == "pass") or (.value.status == "skip" and ((.key as $key | $disabled | index($key)) | not)))
   | [.key, (.value.head // "")] | @tsv
 ' "$gates")
 if [ -n "$stale" ]; then

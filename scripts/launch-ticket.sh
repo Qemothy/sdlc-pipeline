@@ -53,10 +53,16 @@ depends="${4:-}"
 
 if [ -z "$base" ]; then
   base_branch="main"
-  if [ -f "$REPO/.agents/sdlc.json" ] && command -v jq >/dev/null 2>&1; then
+  if [ -x "$REPO/.agents/pipeline/bin/sdlc" ]; then
+    base_branch="$(SDLC_ROOT="$REPO" "$REPO/.agents/pipeline/bin/sdlc" config get .baseBranch main 2>/dev/null || echo main)"
+  elif [ -f "$REPO/.agents/sdlc.json" ] && command -v jq >/dev/null 2>&1; then
     base_branch="$(jq -r '.baseBranch // "main"' "$REPO/.agents/sdlc.json")"
   fi
-  base="origin/$base_branch"
+  if git -C "$REPO" rev-parse --verify --quiet "origin/${base_branch}^{commit}" >/dev/null 2>&1; then
+    base="origin/$base_branch"
+  else
+    base="$base_branch"
+  fi
 fi
 # The base must exist locally before launch: a worktree checks out a local
 # commit and a missing commit would fail or start from the wrong tree.
