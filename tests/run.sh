@@ -203,6 +203,16 @@ mkdir -p "$repo/.agents/adapters" "$repo/docs/agents" "$repo/.opencode"
 cp -a "$pipeline/conformance/fixtures/adapters/." "$repo/.agents/adapters/"
 (cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null)
 assert_eq "render-agents emits three reviewer files from one template" "$(ls "$repo/.opencode/agents"/reviewer-*.md 2>/dev/null | wc -l | tr -d ' ')" "3"
+# Renamed legacy agent files are flagged by --check and removed by render-agents
+printf 'legacy\n' > "$repo/.opencode/agents/orchestrator.md"
+printf 'legacy\n' > "$repo/.opencode/agents/planner.md"
+out="$(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents --check 2>&1)"; code=$?
+assert_eq "render-agents --check flags legacy agent files" "$code" 1
+assert_contains "render-agents --check names legacy orchestrator file" "$out" "orchestrator.md"
+out="$(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents 2>&1)"; code=$?
+assert_eq "render-agents removes legacy agent files and exits 0" "$code" 0
+assert_eq "render-agents removes legacy orchestrator agent" "$( [ -f "$repo/.opencode/agents/orchestrator.md" ] && echo yes || echo no )" "no"
+assert_eq "render-agents removes legacy planner agent" "$( [ -f "$repo/.opencode/agents/planner.md" ] && echo yes || echo no )" "no"
 # The example manifest names `bun`; stub it so the test does not depend on the host PATH.
 stubbin="$repo/.stubbin"; mkdir -p "$stubbin"
 printf '#!/bin/sh\nexit 0\n' > "$stubbin/bun"; chmod +x "$stubbin/bun"

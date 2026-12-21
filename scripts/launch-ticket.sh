@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Prepares an isolated worktree and orchestrator run.json for one ticket run
-# before the orchestrator spawns the `implementer` subagent. Before preparing,
+# Prepares an isolated worktree and sdlc-agent run.json for one ticket run
+# before sdlc-agent spawns the `implementer` subagent. Before preparing,
 # it archives any previous attempt's evidence under .agent/<n>/runs/<runId>/,
 # so a relaunch never overwrites a run that stopped. It deletes nothing.
 #

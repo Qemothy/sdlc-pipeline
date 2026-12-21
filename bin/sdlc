@@ -356,6 +356,21 @@ render_agents() {
   reviewers_file="$(reviewer_subagents_file)"
   audits_file="$(custom_audits_file)"
 
+  # Renamed pipeline agents must not linger in a consumer's rendered directory
+  # (an old mode: primary orchestrator would stay visible in OpenCode).
+  local legacy
+  for legacy in orchestrator.md planner.md; do
+    if [ "$check" -eq 1 ]; then
+      if [ -f "$dest/$legacy" ]; then
+        echo "drift: stale $dest/$legacy (renamed; run: .agents/pipeline/bin/sdlc render-agents)" >&2
+        drifted=1
+      fi
+    elif [ -f "$dest/$legacy" ]; then
+      rm -f "$dest/$legacy"
+      echo "removed obsolete .opencode/agents/$legacy"
+    fi
+  done
+
   for tpl in "$templates_dir"/*.md; do
     [ -f "$tpl" ] || continue
     local name role tmp out
@@ -1121,8 +1136,8 @@ cmd_init() {
   base="$(jq '
     .docs = (.docs // {agents:"docs/agents",specs:["docs"],glossary:"CONTEXT.md",adrs:"docs/adr"})
     | .models = ((.models // {}) + {
-        sdlcAgent: (.models.sdlcAgent // "orchestrator-a/model-a"),
-        batchDependencyResolver: (.models.batchDependencyResolver // "orchestrator-a/model-a"),
+        sdlcAgent: (.models.sdlcAgent // "sdlc-agent-a/model-a"),
+        batchDependencyResolver: (.models.batchDependencyResolver // "sdlc-agent-a/model-a"),
         implementationPlanner: (.models.implementationPlanner // "implementer-b/model-b"),
         implementer: (.models.implementer // "implementer-b/model-b"),
         reviewers: (.models.reviewers // [

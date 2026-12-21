@@ -64,8 +64,8 @@ Commit the pipeline, manifest and adapters first: a worktree checks out the
 committed base, not your working tree.
 
 1. Resolve the configured base branch once from `.agents/sdlc.json` (never read
-   `core-defaults.json` directly), then prepare the isolated worktree and
-   orchestrator `run.json`:
+   `core-defaults.json` directly), then prepare the isolated worktree and the
+   `sdlc-agent` run record (`run.json`):
 
 ```sh
 BASE_BRANCH="$(.agents/pipeline/bin/sdlc config get .baseBranch main)"
@@ -88,7 +88,7 @@ bash .agents/pipeline/scripts/launch-ticket.sh --session <id> <sessionID>
 Root prompt (base `origin/<baseBranch>`, worktree `<worktree>`, baseline SHA `<sha>` from `.agent/baseline.json`):
 
 ```text
-Ticket <id>: <title>. Worktree: <worktree>. Base: origin/<baseBranch>. Baseline: green@<sha> (verified by orchestrator; do not re-run baseline.sh). Work exclusively inside <worktree>. Load sdlc-intake and follow the pipeline in AGENTS.md. Artifacts in .agent/<id>/. Stop at a ready-to-merge PR. Do not merge.
+Ticket <id>: <title>. Worktree: <worktree>. Base: origin/<baseBranch>. Baseline: green@<sha> (verified by sdlc-agent; do not re-run baseline.sh). Work exclusively inside <worktree>. Load sdlc-intake and follow the pipeline in AGENTS.md. Artifacts in .agent/<id>/. Stop at a ready-to-merge PR. Do not merge.
 ```
 
 A dependent stacks on the parent's head. If the parent already merged, launch

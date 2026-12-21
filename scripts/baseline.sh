@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Captures a green baseline once before launching a batch (orchestrator) or
+# Captures a green baseline once before launching a batch (sdlc-agent) or
 # before slice 1 in a standalone run: runs the resolved unit command at HEAD
 # and records the result in .agent/baseline.json (or .agent/<issue>/baseline.json
 # when an issue id is passed). A red baseline is a pre-existing failure: the

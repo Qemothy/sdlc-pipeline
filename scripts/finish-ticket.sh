@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Mirrors a finished run's artifacts from its worktree back into the main
-# checkout and keeps the orchestrator's run.json fields (runId, pid, preview).
+# checkout and keeps the sdlc-agent run.json fields (runId, pid, preview).
 # Orchestrator control files (pid, session-id, worktree-path, run.log) are not
 # in the worktree's .agent/, so they are left alone.
 #
