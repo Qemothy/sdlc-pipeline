@@ -584,6 +584,31 @@ printf 'Round | Head\n1 | %s\n' "$short" > "$repo/.agent/1/reports/review.md"
 (cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" >/dev/null 2>&1); code=$?
 assert_eq "verify-reviews accepts the configured two families" "$code" 0
 
+# reviewer model families: vendor, not provider
+repo="$(new_repo reviewer-families)"
+mkdir -p "$repo/.agents/adapters" "$repo/docs/agents"
+cp -a "$pipeline/conformance/fixtures/adapters/." "$repo/.agents/adapters/"
+stubbin="$repo/.stubbin"; mkdir -p "$stubbin"; printf '#!/bin/sh\nexit 0\n' > "$stubbin/bun"; chmod +x "$stubbin/bun"
+(cd "$repo" && jq '.models.implementer = "github-copilot/gemini-4-neon" | .models.reviewers = [{"name":"luna","model":"github-copilot/gpt-6-luna#high"},{"name":"haiku","model":"github-copilot/claude-haiku-5.5#high"},{"name":"custom","model":"self-hosted/custom-coder#high","family":"zhipu"}]' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+rm -rf "$repo/.opencode/agents"
+(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null)
+(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor >/dev/null 2>&1); code=$?
+assert_eq "doctor accepts reviewers on one provider with distinct families" "$code" 0
+(cd "$repo" && jq '.models.reviewers = [{"name":"luna","model":"github-copilot/gpt-6-luna#high"},{"name":"terra","model":"azure/gpt-6.1-terra#high"}]' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "doctor rejects two reviewers from the same model family across providers" "$out" "share model family 'openai'"
+(cd "$repo" && jq '.models.reviewers = [{"name":"haiku","model":"claude-agent/haiku"},{"name":"sonnet","model":"github-copilot/claude-sonnet-5.5#high"}]' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "doctor detects anthropic family for claude-agent/haiku" "$out" "share model family 'anthropic'"
+(cd "$repo" && jq '.models.reviewers = [{"name":"coder-a","model":"self-hosted/custom-coder#low"},{"name":"coder-b","model":"self-hosted/custom-coder#high"}]' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "doctor strips variant suffix when deriving fallback family" "$out" "share model family 'custom-coder'"
+(cd "$repo" && jq '.models.reviewers = [{"name":"gem","model":"azure/gemini-4-neon#high"},{"name":"haiku","model":"github-copilot/claude-haiku-5.5#high"}]' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "doctor rejects reviewer in the implementer's model family" "$out" "implementer's model family (google)"
+jq empty "$pipeline/contracts/schemas/sdlc.schema.json" >/dev/null 2>&1; code=$?
+assert_eq "sdlc.schema.json is valid JSON" "$code" 0
+
 # preview health and wait-for-preview checkMap/head
 repo="$(new_repo health)"
 mkdir -p "$repo/.agents/adapters"
