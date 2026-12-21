@@ -106,7 +106,6 @@ fi
 dir="$root/.agent/$issue/reports"
 file="$dir/gates.json"
 mkdir -p "$dir"
-[ -f "$file" ] || echo '{}' > "$file"
 
 for artifact in "${artifacts[@]}"; do
   if [ ! -f "$artifact" ]; then
@@ -145,20 +144,47 @@ if [ ${#artifacts[@]} -gt 0 ]; then
   artifacts_json="$(printf '%s\n' "${artifacts[@]}" | jq -R . | jq -s .)"
 fi
 
-tmp="$(mktemp)"
-jq \
-  --arg stage "$stage" \
-  --arg status "$status" \
-  --arg at "$at" \
-  --arg head "$head" \
-  --arg reason "$reason" \
-  --argjson artifacts "$artifacts_json" \
-  '
-  .[$stage] = ((.[$stage] // {}) + {status: $status, at: $at}
-    + (if $head == "" then {} else {head: $head} end)
-    + (if $reason == "" then {} else {reason: $reason} end)
-    + (if ($artifacts | length) > 0 then {artifacts: $artifacts} else {} end))
-  ' "$file" > "$tmp"
-mv "$tmp" "$file"
+update_gates_file() {
+  [ -f "$file" ] || echo '{}' > "$file"
+  local tmp
+  tmp="$(mktemp "$dir/.gates.json.XXXXXX")"
+  jq \
+    --arg stage "$stage" \
+    --arg status "$status" \
+    --arg at "$at" \
+    --arg head "$head" \
+    --arg reason "$reason" \
+    --argjson artifacts "$artifacts_json" \
+    '
+    .[$stage] = ((.[$stage] // {}) + {status: $status, at: $at}
+      + (if $head == "" then {} else {head: $head} end)
+      + (if $reason == "" then {} else {reason: $reason} end)
+      + (if ($artifacts | length) > 0 then {artifacts: $artifacts} else {} end))
+    ' "$file" > "$tmp"
+  mv "$tmp" "$file"
+}
+
+lockfile="$dir/.gates.lock"
+if command -v flock >/dev/null 2>&1; then
+  (
+    flock -x 9
+    update_gates_file
+  ) 9>"$lockfile"
+else
+  lockdir="$dir/.gates.lock.d"
+  waited=0
+  while ! mkdir "$lockdir" 2>/dev/null; do
+    sleep 0.05
+    waited=$((waited + 1))
+    if [ "$waited" -ge 200 ]; then
+      echo "gate: timed out waiting for lock $lockdir" >&2
+      exit 1
+    fi
+  done
+  rc=0
+  update_gates_file || rc=$?
+  rmdir "$lockdir" 2>/dev/null || true
+  [ "$rc" -eq 0 ] || exit "$rc"
+fi
 
 echo "gate: $stage $status at $at${head:+ head $head}"

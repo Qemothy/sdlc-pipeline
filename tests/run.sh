@@ -686,7 +686,29 @@ repo="$(new_repo stage-worker-render)"
 assert_eq "render-agents creates stage-worker.md" "$( [ -f "$repo/.opencode/agents/stage-worker.md" ] && echo yes || echo no )" "yes"
 assert_contains "stage-worker uses configured stageWorker model" "$(cat "$repo/.opencode/agents/stage-worker.md")" "model: openrouter/test/worker"
 assert_contains "implementer allows stage-worker subagent" "$(cat "$repo/.opencode/agents/implementer.md")" 'resource: "stage-worker"'
+assert_contains "implementer dispatches parallel audit stage-workers" "$(cat "$repo/.opencode/agents/implementer.md")" '(`sdlc-security` ‖ `sdlc-adversarial` ‖ `sdlc-ux`)'
 assert_contains "stage-worker denies nested subagents" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'action: subagent'
+assert_contains "stage-worker documents parallel audit read-only rule" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'Parallel audit mode'
+
+# gate.sh handles concurrent writes without losing gate entries
+repo="$(new_repo gate-concurrent)"
+mkdir -p "$repo/.agent/1/reports"
+printf 'sec\n' > "$repo/.agent/1/reports/security.md"
+printf 'adv\n' > "$repo/.agent/1/reports/adversarial.md"
+printf 'ux\n' > "$repo/.agent/1/reports/ux.md"
+(
+  cd "$repo"
+  bash .agents/pipeline/scripts/gate.sh 1 security pass --artifact .agent/1/reports/security.md >/dev/null &
+  p1=$!
+  bash .agents/pipeline/scripts/gate.sh 1 adversarial pass --artifact .agent/1/reports/adversarial.md >/dev/null &
+  p2=$!
+  bash .agents/pipeline/scripts/gate.sh 1 ux pass --artifact .agent/1/reports/ux.md >/dev/null &
+  p3=$!
+  wait "$p1" "$p2" "$p3"
+)
+assert_eq "concurrent gate.sh preserves security status" "$(jq -r '.security.status // ""' "$repo/.agent/1/reports/gates.json")" "pass"
+assert_eq "concurrent gate.sh preserves adversarial status" "$(jq -r '.adversarial.status // ""' "$repo/.agent/1/reports/gates.json")" "pass"
+assert_eq "concurrent gate.sh preserves ux status" "$(jq -r '.ux.status // ""' "$repo/.agent/1/reports/gates.json")" "pass"
 
 # evidence.sh stays quiet on pass and tails on fail
 repo="$(new_repo evidence-quiet)"
