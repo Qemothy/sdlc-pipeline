@@ -27,6 +27,7 @@ done
 command -v jq >/dev/null 2>&1 || { echo "housekeeping: jq is required" >&2; exit 2; }
 # shellcheck source=lib.sh
 source "$root/.agents/pipeline/scripts/lib.sh"
+sdlc_env_source
 resolved="$(sdlc_config_resolve)"
 base_branch="$(printf '%s' "$resolved" | jq -r '.baseBranch // "main"')"
 report="$root/.agent/housekeeping.md"
@@ -80,6 +81,16 @@ supp_count="$(printf '%s\n' "$supp_hits" | grep -c . || true)"
     bash "$root/.agents/pipeline/scripts/gotchas.sh" check 2>&1 | sed 's/^/  - /' || true
   else
     printf 'No docs/agents/gotchas.md.\n'
+  fi
+  printf '\n## Orphaned environments\n\n'
+  if [ -x "$root/.agents/pipeline/bin/sdlc" ]; then
+    env_caps="$(SDLC_ROOT="$root" "$root/.agents/pipeline/bin/sdlc" environment capabilities --json 2>/dev/null || true)"
+    if printf '%s' "$env_caps" | jq -e '.capabilities | index("gc") != null' >/dev/null 2>&1; then
+      gc_out="$(SDLC_ROOT="$root" "$root/.agents/pipeline/bin/sdlc" environment gc --dry-run 2>&1 || true)"
+      [ -n "$gc_out" ] && printf '%s\n' "$gc_out" | sed 's/^/  - /' || printf 'None.\n'
+    else
+      printf 'Environment adapter does not implement gc.\n'
+    fi
   fi
 } > "$report"
 

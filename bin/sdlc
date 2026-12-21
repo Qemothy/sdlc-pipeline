@@ -102,7 +102,7 @@ resolve_config() {
        | reduce ($pdef | keys[]) as $k (.;
            .gates[$k] = $pdef[$k])
        | if ($profile == "library" or $profile == "cli") then
-           .environment.tier = "none"
+           .environment.dev.mode = "none" | .environment.preview.mode = "none"
          else . end
        | (.gates // {}) as $gates
        | .audits = (
@@ -441,8 +441,10 @@ check_adapters() {
   require_jq
   local only="${1:-}"
   local failed=0
-  local env_tier="ephemeral"
-  env_tier="$(resolve_config 2>/dev/null | jq -r '.environment.tier // "ephemeral"' 2>/dev/null || echo ephemeral)"
+  local dev_mode="none" preview_mode="ephemeral" preview_avail="draft-pr"
+  dev_mode="$(resolve_config 2>/dev/null | jq -r '.environment.dev.mode // "none"' 2>/dev/null || echo none)"
+  preview_mode="$(resolve_config 2>/dev/null | jq -r '.environment.preview.mode // "ephemeral"' 2>/dev/null || echo ephemeral)"
+  preview_avail="$(resolve_config 2>/dev/null | jq -r '.environment.preview.availableAt // "draft-pr"' 2>/dev/null || echo draft-pr)"
   declare -A required=(
     [tickets]="view comment label"
     [codehost]="pr.view pr.create pr.edit pr.ready pr.retarget"
@@ -456,8 +458,8 @@ check_adapters() {
     fi
     local path
     if ! path="$(resolve_adapter "$cap" 2>/dev/null)"; then
-      if [ "$cap" = "environment" ] && [ "$env_tier" = "none" ]; then
-        echo "adapter: environment — skipped (environment.tier=none)"
+      if [ "$cap" = "environment" ] && [ "$dev_mode" = "none" ] && [ "$preview_mode" = "none" ]; then
+        echo "adapter: environment — skipped (environment.dev.mode=none, preview.mode=none)"
         continue
       fi
       echo "adapter: $cap — missing executable at $(adapter_path "$cap")" >&2
@@ -484,7 +486,17 @@ check_adapters() {
         missing+="$verb "
       fi
     done
-    if [ "$cap" = "environment" ] && [ "$env_tier" = "leased" ]; then
+    if [ "$cap" = "environment" ]; then
+      need_init=0
+      [ "$dev_mode" != "none" ] && need_init=1
+      if { [ "$preview_mode" = "ephemeral" ] || [ "$preview_mode" = "pool" ]; } && [ "$preview_avail" = "worktree" ]; then
+        need_init=1
+      fi
+      if [ "$need_init" -eq 1 ] && ! printf '%s' "$caps" | jq -e '.capabilities | index("init") != null' >/dev/null 2>&1; then
+        missing+="init "
+      fi
+    fi
+    if [ "$cap" = "environment" ] && [ "$preview_mode" = "pool" ]; then
       for verb in lease release; do
         if ! printf '%s' "$caps" | jq -e --arg v "$verb" '.capabilities | index($v) != null' >/dev/null 2>&1; then
           missing+="$verb "
@@ -612,7 +624,9 @@ doctor() {
       (if (allowed(.docs; ["agents","specs","glossary","adrs","prTemplate"])) then empty else "docs" end),
       (if (allowed(.gates; ["ux","smoke","e2e","adversarial","coverage","reviewRounds"])) then empty else "gates" end),
       (if (allowed(.tickets; ["readyLabel","needsInfoLabel","closingPattern"])) then empty else "tickets" end),
-      (if (allowed(.environment; ["tier","checks","docsOnlyCheck","urlPattern","checkMap","teardownOnFinish"])) then empty else "environment" end),
+      (if (allowed(.environment; ["dev","preview","checks","docsOnlyCheck","urlPattern","checkMap"])) then empty else "environment" end),
+      (if (allowed(.environment.dev; ["mode"])) then empty else "environment.dev" end),
+      (if (allowed(.environment.preview; ["mode","availableAt","teardownOnFinish"])) then empty else "environment.preview" end),
       (if (allowed(.quality; ["allowlistFile","coverageScript","protectedFiles","agentProtectedPaths","performance","strictTypeScript","semgrepConfig","allowedSuppressions"])) then empty else "quality" end),
       (if (allowed(.models; ["orchestrator","planner","implementer","stageWorker","arbiter","reviewers","minReviewers"])) then empty else "models" end),
       (if (allowed(.stack; ["packs"])) then empty else "stack" end),
@@ -697,11 +711,25 @@ doctor() {
     *) echo "doctor: unknown profile '$profile' (web-app|api-service|library|cli)" >&2; failed=1 ;;
   esac
 
-  local env_tier gov rendering isolation
-  env_tier="$(manifest_field ".environment.tier" "ephemeral")"
-  case "$env_tier" in
-    ephemeral | leased | local | none) ;;
-    *) echo "doctor: unknown environment.tier '$env_tier' (ephemeral|leased|local|none)" >&2; failed=1 ;;
+  local dev_mode preview_mode preview_avail gov rendering isolation
+  dev_mode="$(manifest_field ".environment.dev.mode" "none")"
+  case "$dev_mode" in
+    compose | custom | none) ;;
+    *) echo "doctor: unknown environment.dev.mode '$dev_mode' (compose|custom|none)" >&2; failed=1 ;;
+  esac
+  preview_mode="$(manifest_field ".environment.preview.mode" "ephemeral")"
+  case "$preview_mode" in
+    dev | ephemeral | pool | none) ;;
+    *) echo "doctor: unknown environment.preview.mode '$preview_mode' (dev|ephemeral|pool|none)" >&2; failed=1 ;;
+  esac
+  if [ "$preview_mode" = "dev" ] && [ "$dev_mode" = "none" ]; then
+    echo "doctor: environment.preview.mode='dev' requires environment.dev.mode != 'none'" >&2
+    failed=1
+  fi
+  preview_avail="$(manifest_field ".environment.preview.availableAt" "draft-pr")"
+  case "$preview_avail" in
+    worktree | draft-pr) ;;
+    *) echo "doctor: unknown environment.preview.availableAt '$preview_avail' (worktree|draft-pr)" >&2; failed=1 ;;
   esac
   gov="$(manifest_field ".governance.ruleEdits" "forbid")"
   case "$gov" in
@@ -980,6 +1008,13 @@ cmd_check_run() {
       [ -n "$f" ] || continue
       [ -x "$f" ] && checks+=("$f")
     done < <(find "$root/.agents/checks" -maxdepth 1 -type f 2>/dev/null | sort)
+  fi
+
+  if [ -f "$root/.runtime/env.sh" ]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "$root/.runtime/env.sh"
+    set +a
   fi
 
   local all_findings='[]'

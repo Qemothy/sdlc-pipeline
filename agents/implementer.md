@@ -39,6 +39,10 @@ permissions:
 
 You implement exactly one ticket and stop at a ready-to-merge PR.
 
+When your prompt specifies `Worktree: <path>`, work exclusively inside that
+worktree (run all shell commands with `workdir: <path>` or `cd <path>`, and
+read/edit only files under `<path>`); never modify the main checkout.
+
 Load the stage skills in this order, every time (if the `skill` tool fails in a fresh worktree, read `.agents/pipeline/skills/<stage>/SKILL.md` directly):
 
 `sdlc-intake` → `sdlc-plan` → `sdlc-implement` → `sdlc-check` → `sdlc-test`
@@ -66,7 +70,9 @@ Rules that apply to every stage (the skills do not repeat them):
   A skipped stage (its skill or `.gates.<stage>` says it does not apply) is
   `skip --reason <text>`, never a silent pass.
 - **Commands** come from `.agents/sdlc.json` `.commands` (mirrored in
-  `AGENTS.md` §Commands). Never invent one; skip any unconfigured command.
+  `AGENTS.md` §Commands). Never invent one; skip any unconfigured command. When
+  `.runtime/env.sh` exists in the worktree, `evidence.sh` and `sdlc check run`
+  source it automatically; source it for direct fast-tier shell commands.
 - **Evidence** is output of a command run in this session at this head,
   captured with `.agents/pipeline/scripts/evidence.sh <issue> <slug> -- <command>`.
   A previous green run or an agent's report is not evidence.

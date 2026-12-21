@@ -627,6 +627,8 @@ head="$(git -C "$repo" rev-parse HEAD)"
 assert_eq "preview health accepts valid identity payload" "$code" 0
 (cd "$repo" && STUB_HEAD="0000000000000000000000000000000000000000" bash .agents/pipeline/scripts/check-preview-health.sh 7 --expected-head "$head" >/dev/null 2>&1); code=$?
 assert_eq "preview health rejects stale head" "$code" 1
+(cd "$repo" && STUB_HEAD="$head" bash .agents/pipeline/scripts/check-preview-health.sh --url https://preview.example.test --expected-head "$head" >/dev/null 2>&1); code=$?
+assert_eq "preview health accepts explicit --url without a PR" "$code" 0
 
 repo="$(new_repo preview-map)"
 (cd "$repo" && jq '.environment.checks = ["preview/deploy"] | .environment.checkMap = {"preview/deploy":"Preview / deploy"}' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && git add -A && git commit -qm map)
@@ -717,15 +719,47 @@ chmod +x "$repo/.agents/adapters/codehost"
 (cd "$repo" && printf '{"status":"running","pr":7,"startedAt":"2026-01-01T00:00:00Z"}\n' > .agent/1/run.json && printf '{}\n' > .agent/1/reports/gates.json && bash .agents/pipeline/scripts/verify-handoff.sh 1 >/dev/null 2>&1 || true)
 assert_contains "flag-for-human handoff labels the PR" "$(cat "$repo/.agent/1/label.log" 2>/dev/null || true)" "needs-human-rules-review"
 
-# leased environment requires lease/release capabilities in doctor
-repo="$(new_repo leased)"
+# pool preview environment requires lease/release capabilities in doctor
+repo="$(new_repo pool)"
 mkdir -p "$repo/.agents/adapters" "$repo/docs/agents"
 cp -a "$pipeline/conformance/fixtures/adapters/." "$repo/.agents/adapters/"
-(cd "$repo" && jq '.environment.tier = "leased"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+(cd "$repo" && jq '.environment.preview.mode = "pool"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
 (cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
 stubbin="$repo/.stubbin"; mkdir -p "$stubbin"; printf '#!/bin/sh\nexit 0\n' > "$stubbin/bun"; chmod +x "$stubbin/bun"
 out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
-assert_contains "leased tier requires lease/release adapter capabilities" "$out" "missing required capabilities: lease release"
+assert_contains "pool preview mode requires lease/release adapter capabilities" "$out" "missing required capabilities: lease release"
+
+# compose dev mode requires init capability in doctor; preview.mode=dev requires dev.mode!=none
+repo="$(new_repo dev-compose)"
+mkdir -p "$repo/.agents/adapters" "$repo/docs/agents"
+cp -a "$pipeline/conformance/fixtures/adapters/." "$repo/.agents/adapters/"
+(cd "$repo" && jq '.environment.dev.mode = "none" | .environment.preview.mode = "dev"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+stubbin="$repo/.stubbin"; mkdir -p "$stubbin"; printf '#!/bin/sh\nexit 0\n' > "$stubbin/bun"; chmod +x "$stubbin/bun"
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "preview.mode=dev rejects dev.mode=none" "$out" "requires environment.dev.mode != 'none'"
+(cd "$repo" && jq '.environment.dev.mode = "compose" | .environment.preview.mode = "dev"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "dev.mode=compose requires init adapter capability" "$out" "missing required capabilities: init"
+(cd "$repo" && jq '.environment.dev.mode = "none" | .environment.preview.mode = "ephemeral" | .environment.preview.availableAt = "worktree"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "worktree-available preview requires init adapter capability" "$out" "missing required capabilities: init"
+
+# baseline.sh defers when unit needsEnv=dev, dev.mode=none, and a preview exists
+repo="$(new_repo baseline-defer)"
+(cd "$repo" && jq '.environment.dev.mode = "none" | .environment.preview.mode = "ephemeral" | .environment.preview.availableAt = "draft-pr" | .commands.unit = {"id":"unit","run":"exit 1","needsEnv":"dev"}' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+(cd "$repo" && bash .agents/pipeline/scripts/baseline.sh 1 >/dev/null 2>&1); code=$?
+assert_eq "baseline.sh defers unit needing dev when only draft-pr preview exists" "$code" 0
+assert_eq "deferred baseline records deferred=true" "$(jq -r '.deferred' "$repo/.agent/1/baseline.json")" "true"
+(cd "$repo" && jq '.environment.preview.availableAt = "worktree"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+(cd "$repo" && bash .agents/pipeline/scripts/baseline.sh 2 >/dev/null 2>&1); code=$?
+assert_eq "baseline.sh defers unit needing env when preview is worktree-available" "$code" 0
+assert_eq "worktree-available deferred baseline records deferred=true" "$(jq -r '.deferred' "$repo/.agent/2/baseline.json")" "true"
+
+repo="$(new_repo baseline-base)"
+(cd "$repo" && git update-ref refs/remotes/origin/main HEAD && printf 'export const b = 2\n' > src/b.ts && git add -A && git commit -qm local && jq '.commands.unit = "true"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/baseline.sh 2>&1 || true)"
+assert_contains "baseline.sh refuses a HEAD that is not the base commit" "$out" "is not the base origin/main"
 
 # every pack references an existing fixture repository
 missing_fixtures=""
@@ -889,6 +923,100 @@ fi
 out_fail="$(cd "$repo" && bash .agents/pipeline/scripts/evidence.sh 1 quiet-fail -- bash -c 'echo BOOM_LINE; exit 3' 2>&1 || true)"
 assert_contains "evidence.sh prints FAIL summary" "$out_fail" "evidence: FAIL quiet-fail"
 assert_contains "evidence.sh tails log on failure" "$out_fail" "BOOM_LINE"
+
+repo="$(new_repo evidence-env)"
+(cd "$repo" && mkdir -p .runtime && printf 'SDLC_TEST_ENV=loaded\n' > .runtime/env.sh)
+(cd "$repo" && bash .agents/pipeline/scripts/evidence.sh 1 env-check -- bash -c 'test "$SDLC_TEST_ENV" = loaded' >/dev/null 2>&1); code=$?
+assert_eq "evidence.sh sources .runtime/env.sh" "$code" 0
+
+repo="$(new_repo check-env)"
+mkdir -p "$repo/.agents/checks" "$repo/.runtime"
+printf 'CHK_ENV=yes\n' > "$repo/.runtime/env.sh"
+cat > "$repo/.agents/checks/envcheck" <<'STUB'
+#!/usr/bin/env bash
+if [ "${CHK_ENV:-}" = yes ]; then printf '{"findings":[]}\n'; else printf '{"findings":[{"rule":"missing-env","file":"x","line":1}]}\n'; fi
+STUB
+chmod +x "$repo/.agents/checks/envcheck"
+(cd "$repo" && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc check run --stage full --base HEAD --head HEAD --only envcheck >/dev/null 2>&1); code=$?
+assert_eq "sdlc check run sources .runtime/env.sh" "$code" 0
+
+# orchestrator subagent permission + baseline.sh (orchestrator & standalone) + launch-ticket.sh
+repo="$(new_repo orch-baseline)"
+(cd "$repo" && jq '.commands.unit = "true"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+assert_contains "orchestrator allows implementer subagent" "$(cat "$repo/.opencode/agents/orchestrator.md")" 'resource: "implementer"'
+out="$(cd "$repo" && bash .agents/pipeline/scripts/baseline.sh 2>&1)"; code=$?
+assert_eq "baseline.sh without issue exits 0 on green unit command" "$code" 0
+assert_eq "baseline.sh without issue writes .agent/baseline.json" "$(jq -r '.green' "$repo/.agent/baseline.json")" "true"
+out="$(cd "$repo" && bash .agents/pipeline/scripts/baseline.sh 42 2>&1)"; code=$?
+assert_eq "baseline.sh with issue exits 0 on green unit command" "$code" 0
+assert_eq "baseline.sh with issue writes .agent/42/baseline.json" "$(jq -r '.green' "$repo/.agent/42/baseline.json")" "true"
+(cd "$repo" && jq '.commands.unit = "false"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/baseline.sh 2>&1 || true)"
+assert_contains "baseline.sh reports pre-existing failure on red unit command" "$out" "pre-existing failure"
+assert_eq "baseline.sh records green=false on failure" "$(jq -r '.green' "$repo/.agent/baseline.json")" "false"
+
+# launch-ticket.sh prepares isolated worktree, refuses active run, records session, archives prior run
+repo="$(new_repo launch-subagent)"
+wt_root="$tmp/launch-wts"
+out="$(cd "$repo" && WORKTREE_ROOT="$wt_root" bash .agents/pipeline/scripts/launch-ticket.sh 7 "Demo ticket" HEAD 2>&1)"; code=$?
+assert_eq "launch-ticket.sh prepares worktree and exits 0" "$code" 0
+assert_contains "launch-ticket.sh prints PREPARED summary" "$out" "PREPARED issue=7"
+wdir="$(cat "$repo/.agent/7/worktree-path")"
+assert_eq "launch-ticket.sh creates worktree directory" "$( [ -d "$wdir" ] && echo yes || echo no )" "yes"
+assert_eq "launch-ticket.sh sets run.json status=running" "$(jq -r '.status' "$repo/.agent/7/run.json")" "running"
+out="$(cd "$repo" && WORKTREE_ROOT="$wt_root" bash .agents/pipeline/scripts/launch-ticket.sh 7 "Demo ticket" HEAD 2>&1)"; code=$?
+assert_eq "launch-ticket.sh refuses relaunch while status is running" "$code" 1
+assert_contains "launch-ticket.sh refusal names running attempt" "$out" "already has a running attempt"
+(cd "$repo" && bash .agents/pipeline/scripts/launch-ticket.sh --session 7 ses_test123 >/dev/null 2>&1); code=$?
+assert_eq "launch-ticket.sh --session records subagent sessionID" "$code" 0
+assert_eq "launch-ticket.sh --session updates run.json.session" "$(jq -r '.session' "$repo/.agent/7/run.json")" "ses_test123"
+assert_eq "launch-ticket.sh --session writes session-id file" "$(cat "$repo/.agent/7/session-id")" "ses_test123"
+(cd "$repo" && jq '.status = "aborted"' .agent/7/run.json > .agent/7/run.tmp && mv .agent/7/run.tmp .agent/7/run.json)
+out="$(cd "$repo" && WORKTREE_ROOT="$wt_root" bash .agents/pipeline/scripts/launch-ticket.sh 7 "Demo ticket" HEAD 2>&1)"; code=$?
+assert_eq "launch-ticket.sh archives stopped attempt and prepares fresh worktree" "$code" 0
+assert_contains "launch-ticket.sh logs archived previous attempt" "$out" "archived the previous attempt"
+
+# environment roles: launch initializes configured roles; finish/abort teardown by role, never issue-as-PR
+repo="$(new_repo env-roles)"
+mkdir -p "$repo/.agents/adapters"
+cat > "$repo/.agents/adapters/environment" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+[ -n "${ENV_LOG:-}" ] && printf '%s\n' "$*" >> "$ENV_LOG"
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  capabilities) printf '%s\n' '{"capabilities":["init","provision","url","seed","wait-healthy","logs","teardown","lease","release","gc"]}' ;;
+  provision|url) printf '%s\n' '{"url":"https://preview.example.test"}' ;;
+  wait-healthy) printf '%s\n' '{"env":"preview","healthy":true}' ;;
+  *) : ;;
+esac
+STUB
+chmod +x "$repo/.agents/adapters/environment"
+(cd "$repo" && jq '.environment.dev.mode = "compose" | .environment.preview.mode = "ephemeral" | .environment.preview.availableAt = "worktree" | .environment.preview.teardownOnFinish = true | .commands.unit = "true"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && git add -A && git commit -qm env-roles)
+wt_root="$tmp/env-roles-wts"
+log="$tmp/env-roles.log"
+: > "$log"
+out="$(cd "$repo" && ENV_LOG="$log" WORKTREE_ROOT="$wt_root" bash .agents/pipeline/scripts/launch-ticket.sh 21 "Env roles" HEAD 2>&1)"; code=$?
+assert_eq "launch-ticket.sh initializes configured roles and exits 0" "$code" 0
+assert_contains "launch initializes dev role when dev.mode != none" "$(cat "$log")" "init --role dev"
+assert_contains "launch initializes preview role for worktree preview" "$(cat "$log")" "init --role preview"
+wdir="$(cat "$repo/.agent/21/worktree-path")"
+mkdir -p "$wdir/.agent/21"
+printf '{"status":"ready","startedAt":"2026-01-01T00:00:00Z"}\n' > "$wdir/.agent/21/run.json"
+: > "$log"
+(cd "$repo" && ENV_LOG="$log" bash .agents/pipeline/scripts/finish-ticket.sh 21 >/dev/null 2>&1); code=$?
+assert_eq "finish-ticket.sh mirrors and exits 0" "$code" 0
+assert_contains "finish-ticket.sh tears down dev role by name" "$(cat "$log")" "teardown --role dev"
+assert_contains "finish-ticket.sh tears down preview role by name" "$(cat "$log")" "teardown --role preview"
+assert_not_contains "finish-ticket.sh does not pass issue id as PR to teardown" "$(cat "$log")" "teardown 21"
+out="$(cd "$repo" && ENV_LOG="$log" WORKTREE_ROOT="$wt_root" bash .agents/pipeline/scripts/launch-ticket.sh 22 "Abort env" HEAD 2>&1)"; code=$?
+assert_eq "launch-ticket.sh prepares second roleful ticket" "$code" 0
+: > "$log"
+(cd "$repo" && ENV_LOG="$log" bash .agents/pipeline/scripts/abort-run.sh 22 "stop" >/dev/null 2>&1); code=$?
+assert_eq "abort-run.sh exits 0" "$code" 0
+assert_contains "abort-run.sh tears down dev role by name" "$(cat "$log")" "teardown --role dev"
+assert_contains "abort-run.sh tears down preview role by name" "$(cat "$log")" "teardown --role preview"
+assert_not_contains "abort-run.sh does not pass issue id as PR to teardown" "$(cat "$log")" "teardown 22"
 
 # ---------- pipeline repo static checks ----------
 bash "$pipeline/scripts/lint-skills.sh" "$pipeline" >/dev/null 2>&1; code=$?

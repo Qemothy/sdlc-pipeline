@@ -1,17 +1,25 @@
 #!/usr/bin/env bash
-# Stops one ticket run for good: interrupt the session, stop the whole process
-# tree, prove it is dead, then record `aborted`. Keeps the worktree, branch,
-# logs and partial artifacts; opens no PR and deletes nothing.
+# Stops one ticket run for good: interrupt the subagent session (and stop any
+# legacy detached process tree if a pid file is present), release/teardown its
+# preview, then record `aborted`. Keeps the worktree, branch, logs and partial
+# artifacts; opens no PR and deletes nothing.
 #
-# A run is `setsid`-detached, so `kill -- -<pid>` misses it: walk the tree.
-#
-# Usage: abort-run.sh <issue> "<reason>"
+# Usage: abort-run.sh [--keep-env] <issue> "<reason>"
 set -euo pipefail
 
 usage() {
   sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 }
+
+keep_env=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --keep-env) keep_env=1; shift ;;
+    -*) usage ;;
+    *) break ;;
+  esac
+done
 
 issue="${1:-}"
 reason="${2:-aborted by the orchestrator}"
@@ -101,20 +109,40 @@ if alive "${pids[@]}"; then
   exit 1
 fi
 
-# Preview lifecycle: release a lease and tear down the aborted run's preview
-# when the adapter supports it. Best-effort; never blocks the abort record.
+# Environment lifecycle: release a pooled environment and tear down the aborted
+# run's isolated worktree stack (unless --keep-env is passed). Runs against the
+# worktree root even when no PR was opened. Best-effort; never blocks abort.
+wdir=""
+[ -f "$dir/worktree-path" ] && wdir="$(cat "$dir/worktree-path" 2>/dev/null || true)"
 pr="$(jq -r '.pr // empty' "$run" 2>/dev/null || true)"
-if [ -z "$pr" ] && [ -f "$dir/worktree-path" ]; then
-  wdir="$(cat "$dir/worktree-path" 2>/dev/null || true)"
-  [ -n "$wdir" ] && [ -f "$wdir/.agent/$issue/run.json" ] && pr="$(jq -r '.pr // empty' "$wdir/.agent/$issue/run.json" 2>/dev/null || true)"
+if [ -z "$pr" ] && [ -n "$wdir" ] && [ -f "$wdir/.agent/$issue/run.json" ]; then
+  pr="$(jq -r '.pr // empty' "$wdir/.agent/$issue/run.json" 2>/dev/null || true)"
 fi
-if [ -n "$pr" ] && [ -x "$root/.agents/pipeline/bin/sdlc" ]; then
-  caps="$(SDLC_ROOT="$root" "$root/.agents/pipeline/bin/sdlc" environment capabilities --json 2>/dev/null || true)"
-  if printf '%s' "$caps" | jq -e '.capabilities | index("release") != null' >/dev/null 2>&1; then
-    SDLC_ROOT="$root" "$root/.agents/pipeline/bin/sdlc" environment release "$pr" >/dev/null 2>&1 || true
+env_root="${wdir:-$root}"
+[ -d "$env_root" ] || env_root="$root"
+sdlc_bin="$env_root/.agents/pipeline/bin/sdlc"
+[ -x "$sdlc_bin" ] || sdlc_bin="$root/.agents/pipeline/bin/sdlc"
+if [ "$keep_env" -eq 0 ] && [ -x "$sdlc_bin" ]; then
+  caps="$(SDLC_ROOT="$env_root" "$sdlc_bin" environment capabilities --json 2>/dev/null || true)"
+  dev_mode="$(SDLC_ROOT="$env_root" "$sdlc_bin" config get '.environment.dev.mode' 'none' 2>/dev/null || echo none)"
+  preview_mode="$(SDLC_ROOT="$env_root" "$sdlc_bin" config get '.environment.preview.mode' 'ephemeral' 2>/dev/null || echo ephemeral)"
+  if [ "$preview_mode" = "pool" ] && [ -n "$pr" ] && printf '%s' "$caps" | jq -e '.capabilities | index("release") != null' >/dev/null 2>&1; then
+    SDLC_ROOT="$env_root" "$sdlc_bin" environment release "$pr" >/dev/null 2>&1 || true
   fi
   if printf '%s' "$caps" | jq -e '.capabilities | index("teardown") != null' >/dev/null 2>&1; then
-    SDLC_ROOT="$root" "$root/.agents/pipeline/bin/sdlc" environment teardown "$pr" >/dev/null 2>&1 || echo "abort: environment teardown $pr failed (best-effort)" >&2
+    roles=()
+    [ "$dev_mode" != "none" ] && roles+=("dev")
+    case "$preview_mode" in
+      ephemeral | pool) roles+=("preview") ;;
+      dev) [ "$dev_mode" = "none" ] && roles+=("preview") ;;
+    esac
+    for role in "${roles[@]}"; do
+      if [ "$role" = "preview" ] && [ -n "$pr" ]; then
+        SDLC_ROOT="$env_root" "$sdlc_bin" environment teardown "$pr" --role preview >/dev/null 2>&1 || echo "abort: environment teardown preview failed (best-effort)" >&2
+      else
+        SDLC_ROOT="$env_root" "$sdlc_bin" environment teardown --role "$role" >/dev/null 2>&1 || echo "abort: environment teardown $role failed (best-effort)" >&2
+      fi
+    done
   fi
 fi
 

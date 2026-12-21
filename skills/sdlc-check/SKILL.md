@@ -44,7 +44,8 @@ In order, failing fast, each captured with
 
 What each script detects is in `docs/rule-enforcers.md` and its usage. Any
 unconfigured command is `skip` with reason `"not configured"`. Never estimate
-or substitute.
+or substitute. `evidence.sh` and `sdlc check run` source `.runtime/env.sh` when
+present; source it yourself for direct fast-tier shell commands.
 
 ## Dependency changes
 

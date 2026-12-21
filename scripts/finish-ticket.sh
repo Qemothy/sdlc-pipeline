@@ -4,12 +4,20 @@
 # Orchestrator control files (pid, session-id, worktree-path, run.log) are not
 # in the worktree's .agent/, so they are left alone.
 #
-# Usage: finish-ticket.sh <issue>
+# Usage: finish-ticket.sh [--keep-env] <issue>
 set -uo pipefail
 
-issue="${1:-}"
+keep_env=0
+issue=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --keep-env) keep_env=1; shift ;;
+    -*) echo "finish: unknown flag '$1'" >&2; exit 2 ;;
+    *) [ -z "$issue" ] && issue="$1" || { echo "finish: unexpected argument '$1'" >&2; exit 2; }; shift ;;
+  esac
+done
 [ -n "$issue" ] || {
-  echo "finish: usage: finish-ticket.sh <issue>" >&2
+  echo "finish: usage: finish-ticket.sh [--keep-env] <issue>" >&2
   exit 2
 }
 case "$issue" in
@@ -25,6 +33,10 @@ SRC="$WDIR/.agent/$issue"
 
 runId="$(jq -r '.runId // empty' "$DST/run.json" 2>/dev/null || true)"
 pid="$(jq -r '.pid // empty' "$DST/run.json" 2>/dev/null || true)"
+session="$(jq -r '.session // empty' "$DST/run.json" 2>/dev/null || true)"
+if [ -z "$session" ] && [ -f "$DST/session-id" ]; then
+  session="$(cat "$DST/session-id" 2>/dev/null || true)"
+fi
 
 # The worktree is authoritative for everything the implementer writes. Round
 # history under reports/rounds/ comes with it.
@@ -36,25 +48,45 @@ if [ -f "$DST/reports/preview.md" ]; then
     | head -1 | sed -E 's/^- URL:[[:space:]]*//' | grep -oE 'https?://[^ )]+' | head -1 || true)"
 fi
 
-# Preview lifecycle: a leased environment is released; an ephemeral one is
-# torn down here only when the manifest opts in. Best-effort: a missing
-# capability never fails the mirror.
+# Environment lifecycle: release a pooled environment and tear down the
+# worktree's isolated stack when configured (unless --keep-env is passed).
+# Always run against the ticket's worktree root so per-worktree resources are
+# cleaned up even when no PR was opened. Best-effort: never fails the mirror.
 pr="$(jq -r '.pr // empty' "$DST/run.json" 2>/dev/null || true)"
-if [ -n "$pr" ] && [ -x "$REPO/.agents/pipeline/bin/sdlc" ]; then
-  caps="$(SDLC_ROOT="$REPO" "$REPO/.agents/pipeline/bin/sdlc" environment capabilities --json 2>/dev/null || true)"
-  if printf '%s' "$caps" | jq -e '.capabilities | index("release") != null' >/dev/null 2>&1; then
-    SDLC_ROOT="$REPO" "$REPO/.agents/pipeline/bin/sdlc" environment release "$pr" >/dev/null 2>&1 || echo "finish: environment release $pr failed (best-effort)" >&2
+env_root="$WDIR"
+[ -d "$env_root" ] || env_root="$REPO"
+sdlc_bin="$env_root/.agents/pipeline/bin/sdlc"
+[ -x "$sdlc_bin" ] || sdlc_bin="$REPO/.agents/pipeline/bin/sdlc"
+if [ "$keep_env" -eq 0 ] && [ -x "$sdlc_bin" ]; then
+  caps="$(SDLC_ROOT="$env_root" "$sdlc_bin" environment capabilities --json 2>/dev/null || true)"
+  dev_mode="$(SDLC_ROOT="$env_root" "$sdlc_bin" config get '.environment.dev.mode' 'none' 2>/dev/null || echo none)"
+  preview_mode="$(SDLC_ROOT="$env_root" "$sdlc_bin" config get '.environment.preview.mode' 'ephemeral' 2>/dev/null || echo ephemeral)"
+  if [ "$preview_mode" = "pool" ] && [ -n "$pr" ] && printf '%s' "$caps" | jq -e '.capabilities | index("release") != null' >/dev/null 2>&1; then
+    SDLC_ROOT="$env_root" "$sdlc_bin" environment release "$pr" >/dev/null 2>&1 || echo "finish: environment release $pr failed (best-effort)" >&2
   fi
-  teardown_on_finish="$(SDLC_ROOT="$REPO" "$REPO/.agents/pipeline/bin/sdlc" config get '.environment.teardownOnFinish' 'false' 2>/dev/null || echo false)"
+  teardown_on_finish="$(SDLC_ROOT="$env_root" "$sdlc_bin" config get '.environment.preview.teardownOnFinish' 'false' 2>/dev/null || echo false)"
   if [ "$teardown_on_finish" = "true" ] && printf '%s' "$caps" | jq -e '.capabilities | index("teardown") != null' >/dev/null 2>&1; then
-    SDLC_ROOT="$REPO" "$REPO/.agents/pipeline/bin/sdlc" environment teardown "$pr" >/dev/null 2>&1 || echo "finish: environment teardown $pr failed (best-effort)" >&2
+    roles=()
+    [ "$dev_mode" != "none" ] && roles+=("dev")
+    case "$preview_mode" in
+      ephemeral | pool) roles+=("preview") ;;
+      dev) [ "$dev_mode" = "none" ] && roles+=("preview") ;;
+    esac
+    for role in "${roles[@]}"; do
+      if [ "$role" = "preview" ] && [ -n "$pr" ]; then
+        SDLC_ROOT="$env_root" "$sdlc_bin" environment teardown "$pr" --role preview >/dev/null 2>&1 || echo "finish: environment teardown preview failed (best-effort)" >&2
+      else
+        SDLC_ROOT="$env_root" "$sdlc_bin" environment teardown --role "$role" >/dev/null 2>&1 || echo "finish: environment teardown $role failed (best-effort)" >&2
+      fi
+    done
   fi
 fi
 
 tmp="$(mktemp)"
-jq --arg runId "$runId" --arg pid "$pid" --arg pv "$preview" '
+jq --arg runId "$runId" --arg pid "$pid" --arg sid "$session" --arg pv "$preview" '
   (if $runId=="" then . else .runId=$runId end)
   | (if $pid=="" then . else .pid=($pid|tonumber) end)
+  | (if $sid=="" then . else .session=$sid end)
   | (if $pv=="" then . else .preview=$pv end)
 ' "$DST/run.json" > "$tmp" && mv "$tmp" "$DST/run.json"
 

@@ -12,14 +12,29 @@ local deploy.
 
 ## Wait
 
-Read `.environment.tier`. Stamp `preview` `skip` with a reason when
-`.environment.tier == "none"` (library/cli profiles) or when the diff touches
-no user-visible UI or HTTP routes (e.g. backend/CLI/compiler/docs-only change).
-For `leased`, acquire the lease first
-(`.agents/pipeline/bin/sdlc environment lease <pr>`); `finish-ticket.sh` and
-`abort-run.sh` release/teardown via the adapter.
+Read `.environment.preview.mode` and `.environment.preview.availableAt`. Stamp
+`preview` `skip` with a reason when `.environment.preview.mode == "none"`
+(library/cli profiles) or when the diff touches no user-visible UI or HTTP
+routes (e.g. backend/CLI/compiler/docs-only change).
+For `pool`, acquire a lease first
+(`.agents/pipeline/bin/sdlc environment lease <pr>`); for `dev`, run
+`.agents/pipeline/bin/sdlc environment provision --role preview <pr>` to reset
+and start the worktree stack. `finish-ticket.sh` and `abort-run.sh`
+release/teardown via the adapter against the ticket's worktree.
 
-The preview needs a PR: if none exists, open the draft as in `sdlc-pr` §Open
+When `.environment.preview.availableAt == "worktree"`, the isolated worktree
+preview is available without waiting for PR CI checks:
+
+```sh
+.agents/pipeline/bin/sdlc environment provision --role preview [<pr>] --json
+.agents/pipeline/bin/sdlc environment url --role preview --json
+```
+
+Use the returned URL/base and skip `wait-for-preview.sh`; verify with
+`check-preview-health.sh --url <url>` and `sdlc environment logs --role preview`.
+
+When `.environment.preview.availableAt == "draft-pr"` (the default), the
+preview needs a PR: if none exists, open the draft as in `sdlc-pr` §Open
 (without stamping `pr`). Then:
 
 ```sh
@@ -34,12 +49,14 @@ change; …` without a URL: stamp `skip` with that reason.
 ## Verify
 
 1. `GET <url>/` returns 200 and serves the application shell.
-2. `bash .agents/pipeline/scripts/check-preview-health.sh <pr>` passes.
+2. `bash .agents/pipeline/scripts/check-preview-health.sh <pr>` passes (or
+   `--url <url>` for a worktree-available preview).
 3. When `.domain.isolation != "none"` or `.domain.roles` is non-empty, verify
    the seed lists synthetic fixtures with the actors in `intake.md`, including
    a second isolation boundary/role for denial walks (and the host mapping when
    host-based). Otherwise skip seed-actor checks.
-4. `sdlc environment logs <pr>` shows no unexpected errors.
+4. `sdlc environment logs <pr>` (or `--role preview` for a worktree preview)
+   shows no unexpected errors.
 
 Anything that differs from the contract fails the gate.
 

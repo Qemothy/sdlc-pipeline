@@ -46,7 +46,14 @@
     "needsInfoLabel": "needs-info"
   },
   "environment": {
-    "tier": "ephemeral",
+    "dev": {
+      "mode": "none"
+    },
+    "preview": {
+      "mode": "ephemeral",
+      "availableAt": "draft-pr",
+      "teardownOnFinish": false
+    },
     "checks": ["preview/deploy", "preview/seed", "preview/e2e"],
     "docsOnlyCheck": "preview/docs-only",
     "checkMap": {}

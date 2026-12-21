@@ -112,23 +112,28 @@ check names map to provider names with `environment.checkMap`.
 
 ### `environment`
 
-Per-ticket ephemeral preview environments.
+Per-worktree dev and per-ticket preview environments.
 
 | Verb | Arguments | Output |
 | --- | --- | --- |
 | `capabilities --json` | — | `{"capabilities":[...]}` |
-| `provision <pr> [--head <sha>] --json` | — | `{"url":"https://..."}` or `{"base":"https://...","hosts":{...},"actors":[...]}` |
-| `url <pr> --json` | — | same shape as `provision`; `base` is used when present, else `url` |
-| `seed <pr>` | — | Seeded state; exits non-zero on failure |
+| `init [--role dev\|preview]` | — | Initializes an isolated per-worktree slot (DB/services/ports) and writes `.runtime/env.sh` + `.env` (required when `environment.dev.mode != "none"`, or when a worktree-available preview is configured: `preview.mode` is `ephemeral`/`pool` and `preview.availableAt = "worktree"`) |
+| `provision [pr] [--role dev\|preview] [--head <sha>] --json` | — | `{"url":"https://..."}` or `{"base":"https://...","hosts":{...},"actors":[...]}` |
+| `url [pr] [--role dev\|preview] --json` | — | same shape as `provision`; `base` is used when present, else `url` |
+| `seed [pr] [--role dev\|preview]` | — | Seeded state; exits non-zero on failure |
 | `wait-healthy <url> [--timeout <seconds>]` | — | Health payload JSON; exits non-zero when unhealthy |
-| `logs <pr>` | — | Text logs on stdout |
-| `teardown <pr>` | — | none; exits non-zero if cleanup cannot be proven |
-| `lease <pr>` | — | none (required when `environment.tier=leased`) |
-| `release <pr>` | — | none (required when `environment.tier=leased`) |
+| `logs [pr] [--role dev\|preview]` | — | Text logs on stdout |
+| `teardown [pr] [--role dev\|preview]` | — | none; exits non-zero if cleanup cannot be proven |
+| `lease <pr>` | — | none (required when `environment.preview.mode=pool`) |
+| `release <pr>` | — | none (required when `environment.preview.mode=pool`) |
+| `gc [--dry-run]` | — | Optional garbage collector for orphaned worktree slots/stacks |
 | `access <pr> [--host <name>] --json` | — | optional `{"headers":{...}}` or `{"proxy":"http://..."}` for gated previews (Access/basic auth) |
 
 Required: `provision`, `url`, `seed`, `wait-healthy`, `logs`, `teardown`; for
-`tier=leased` also `lease`/`release`; for `tier=none` the adapter is optional.
+`dev.mode != "none"` or a worktree-available preview (`preview.mode` in
+`ephemeral`/`pool` and `preview.availableAt = "worktree"`) also `init`; for
+`preview.mode = "pool"` also `lease`/`release`; when both `dev.mode = "none"`
+and `preview.mode = "none"` the adapter is optional.
 
 `url`/`provision` return `hosts` (logical host name → URL) and `actors`
 (`{role, user, host?, secretRef?}`, no secrets) when the app is host-based or
@@ -143,7 +148,7 @@ only.
 
 | Capability | When missing |
 | --- | --- |
-| `tickets.claim` | The orchestrator's local run lock (`.agent/<id>/pid`, `run.json`) is authoritative; never run two agents on one ticket. |
+| `tickets.claim` | The orchestrator's local run lock (`.agent/<id>/run.json`, `session-id`) is authoritative; never run two agents on one ticket. |
 | `tickets.dependencies` / `blocked_by` | The planner agent's graph is authoritative; the ticket body's `Blocked by:` declaration is recorded by the planner. |
 | `tickets.comment` / `tickets.label` | Required — a tracker without them cannot run the pipeline. |
 | `codehost.pr.retarget` | Required for stacked batches; a consumer that refuses it cannot stack children. |

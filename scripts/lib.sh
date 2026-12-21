@@ -157,3 +157,30 @@ sdlc_reviewer_names() {
   sdlc_config_resolve | jq -r '.models.reviewerList[]?.name // empty'
 }
 
+# Source per-worktree isolated environment variables when present.
+sdlc_env_source() {
+  local r env_file
+  r="${root:-$(sdlc_root)}"
+  env_file="$r/.runtime/env.sh"
+  if [ -f "$env_file" ]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "$env_file"
+    set +a
+  fi
+}
+
+# Declared or default environment requirement ("none" | "dev" | "preview") for a command.
+sdlc_command_needs_env() {
+  local name="$1" explicit
+  explicit="$(sdlc_command_json "$name" 2>/dev/null | jq -r 'if type == "object" then (.needsEnv // "") else "" end' 2>/dev/null || true)"
+  if [ -n "$explicit" ]; then
+    printf '%s\n' "$explicit"
+    return 0
+  fi
+  case "$name" in
+    integration) printf 'dev\n' ;;
+    e2e) printf 'preview\n' ;;
+    *) printf 'none\n' ;;
+  esac
+}
