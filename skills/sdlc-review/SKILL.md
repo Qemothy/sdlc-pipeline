@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Review
 
-Deep stage, after `check`, `test`, `security` and `adversarial` are green.
+Deep stage, after `check`, `test` and every configured audit in `.audits` are green.
 Every configured reviewer family (`.models.reviewerList`; at least
 `.models.minReviewers`, default 2) reads the same frozen diff cold, each in its
 own session. `agents/reviewer.md` owns the report template, severities,
@@ -48,7 +48,7 @@ Prompt (replace placeholders):
 ```text
 Ticket #<issue>. Round: <round>. Mode: <full | fix-verify>. Base: <base sha>. Head: <head sha>.
 Package: .agent/<issue>/review-package.md (diff also in review.diff).
-Context: .agent/<issue>/intake.md, plan.md, reports/test.md, reports/adversarial.md.
+Context: .agent/<issue>/intake.md, plan.md, reports/test.md, and configured audit reports (`reports/<audit-id>.md`).
 Spec: <pointers from intake.md>. Standards: AGENTS.md and the manifest docs paths.
 Report: .agent/<issue>/reports/review-<family>.md
 ```

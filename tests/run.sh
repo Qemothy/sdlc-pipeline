@@ -827,12 +827,17 @@ assert_eq "render-agents creates review-arbiter.md" "$( [ -f "$repo/.opencode/ag
 assert_contains "review-arbiter falls back to first reviewer model" "$(cat "$repo/.opencode/agents/review-arbiter.md")" "model: $first_reviewer_model"
 assert_contains "implementer allows review-arbiter subagent" "$(cat "$repo/.opencode/agents/implementer.md")" 'resource: "review-arbiter"'
 assert_contains "review-arbiter denies nested subagents" "$(cat "$repo/.opencode/agents/review-arbiter.md")" 'action: subagent'
+(cd "$repo" && jq '.models.planner = "openrouter/test/planner-only"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+assert_contains "review-arbiter prefers an independent planner model" "$(cat "$repo/.opencode/agents/review-arbiter.md")" "model: openrouter/test/planner-only"
 (cd "$repo" && jq '.models.arbiter = "openrouter/test/arbiter"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
 assert_contains "review-arbiter uses configured models.arbiter" "$(cat "$repo/.opencode/agents/review-arbiter.md")" "model: openrouter/test/arbiter"
 impl_model="$(jq -r '.models.implementer' "$repo/.agents/sdlc.json")"
 (cd "$repo" && jq --arg m "$impl_model" '.models.arbiter = $m' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
 out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
 assert_contains "doctor rejects models.arbiter matching implementer" "$out" "models.arbiter uses the implementer model"
+(cd "$repo" && jq --arg m "$first_reviewer_model" '.models.arbiter = $m' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc render-agents >/dev/null 2>&1)
+out="$(cd "$repo" && PATH="$stubbin:$PATH" SDLC_ROOT="$repo" .agents/pipeline/bin/sdlc doctor 2>&1 || true)"
+assert_contains "doctor rejects models.arbiter matching a reviewer" "$out" "models.arbiter uses reviewer model"
 
 # evidence.sh stays quiet on pass and tails on fail
 repo="$(new_repo evidence-quiet)"

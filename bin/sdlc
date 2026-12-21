@@ -120,6 +120,19 @@ resolve_config() {
            elif (.models.reviewers | type) == "object" then (.models.reviewers | to_entries | map({name: .key, model: .value}))
            else [] end)
        | .reviewerNames = [.models.reviewerList[].name]
+       | [.models.reviewerList[].model] as $reviewer_models
+       | (.models.implementer // "") as $implementer_model
+       | .models.arbiterModel = (
+           (.models.arbiter // "") as $explicit
+           | if $explicit != "" then $explicit
+             else
+               (([.models.planner, .models.orchestrator]
+                 | map(select(type == "string" and length > 0))
+                 | map(select(. as $m | $m != $implementer_model and ($reviewer_models | index($m) == null)))
+                 | .[0])
+                // (.models.reviewerList[0].model // ""))
+             end
+         )
       )
   '
 }
@@ -392,7 +405,7 @@ render_agents() {
       elif $role == "planner" then (.models.planner // .models.orchestrator // "")
       elif $role == "implementer" then .models.implementer // ""
       elif $role == "stage-worker" then (.models.stageWorker // .models.implementer // "")
-      elif $role == "review-arbiter" then (.models.arbiter // (.models.reviewerList[0].model // ""))
+      elif $role == "review-arbiter" then (.models.arbiterModel // .models.arbiter // (.models.reviewerList[0].model // ""))
       else "" end
     ')"
     if [ -z "$model" ] || [ "$model" = "null" ]; then
@@ -530,7 +543,7 @@ doctor_probe_models() {
       .models.planner,
       .models.implementer,
       .models.stageWorker,
-      .models.arbiter,
+      .models.arbiterModel,
       (.models.reviewerList[]?.model)
     ] | map(select(type == "string" and length > 0)) | unique | .[]
   ')"
@@ -822,6 +835,13 @@ doctor() {
     if [ -n "$dup_models" ]; then
       echo "doctor: reviewer models must be distinct: $(printf '%s' "$dup_models" | tr '\n' ' ')" >&2
       failed=1
+    fi
+    if [ -n "$arbiter_model" ]; then
+      arbiter_clash="$(printf '%s' "$reviewer_json" | jq -r --arg m "$arbiter_model" '[.[] | select(.model == $m) | .name] | join(",")' 2>/dev/null || true)"
+      if [ -n "$arbiter_clash" ]; then
+        echo "doctor: models.arbiter uses reviewer model ($arbiter_model) shared with $arbiter_clash; arbiter must be independent of reviewers" >&2
+        failed=1
+      fi
     fi
     dup_families="$(printf '%s' "$reviewer_json" | jq -r '
       def fam: split("/") | if length >= 3 then (.[0] + "/" + .[1]) else .[0] end;
