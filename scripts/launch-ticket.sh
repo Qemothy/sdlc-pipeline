@@ -58,6 +58,7 @@ if [ -z "$base" ]; then
   elif [ -f "$REPO/.agents/sdlc.json" ] && command -v jq >/dev/null 2>&1; then
     base_branch="$(jq -r '.baseBranch // "main"' "$REPO/.agents/sdlc.json")"
   fi
+  [ -n "$base_branch" ] || base_branch="main"
   if git -C "$REPO" rev-parse --verify --quiet "origin/${base_branch}^{commit}" >/dev/null 2>&1; then
     base="origin/$base_branch"
   else

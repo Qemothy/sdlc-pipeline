@@ -683,13 +683,46 @@ mkdir -p "$repo/.agent/1/evidence"
 (cd "$repo" && bash .agents/pipeline/scripts/evidence.sh 1 unit-run --category unit --command-id unit -- bash -c 'exit 0' >/dev/null 2>&1); code=$?
 assert_eq "evidence records category and command id when command matches config" "$code" 0
 assert_eq "evidence manifest keeps command category" "$(jq -r 'select(.category=="unit" and .commandId=="unit") | .category' "$repo/.agent/1/evidence/manifest.jsonl")" "unit"
+(cd "$repo" && bash .agents/pipeline/scripts/evidence.sh 1 auto-id --category unit -- bash -c 'exit 0' >/dev/null 2>&1); code=$?
+assert_eq "evidence auto-resolves command id from a matching configured command" "$code" 0
+assert_eq "evidence auto-resolved manifest records command id" "$(jq -r 'select(.slug=="auto-id") | .commandId // ""' "$repo/.agent/1/evidence/manifest.jsonl")" "unit"
 out="$(cd "$repo" && bash .agents/pipeline/scripts/evidence.sh 1 unit-spoof --category unit --command-id unit -- true 2>&1)"; code=$?
 assert_eq "evidence rejects substituted command for configured command-id" "$code" 2
 assert_contains "evidence mismatch names configured command" "$out" "requires configured command"
+out="$(cd "$repo" && bash .agents/pipeline/scripts/evidence.sh 1 unit-unknown --category unit --command-id nope -- true 2>&1)"; code=$?
+assert_eq "evidence rejects an unconfigured command-id" "$code" 2
+assert_contains "evidence unconfigured id error names the id" "$out" "not a configured command"
+(cd "$repo" && jq '.commands.formatCheck = "true"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+(cd "$repo" && bash .agents/pipeline/scripts/evidence.sh 1 format-check --category formatCheck --command-id formatCheck -- true >/dev/null 2>&1); code=$?
+assert_eq "evidence accepts configured optional command id (formatCheck)" "$code" 0
+(cd "$repo" && jq '.commands.unit = {"id":"unit-suite","run":"printf %s {targets}","targets":"{targets}"}' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+(cd "$repo" && bash .agents/pipeline/scripts/evidence.sh 1 unit-target-key --command-id unit -- printf %s src/a.ts >/dev/null 2>&1); code=$?
+assert_eq "evidence matches configured targets command by command key" "$code" 0
+(cd "$repo" && bash .agents/pipeline/scripts/evidence.sh 1 unit-target-id --command-id unit-suite -- printf %s src/a.ts >/dev/null 2>&1); code=$?
+assert_eq "evidence matches configured targets command by object id" "$code" 0
+out="$(cd "$repo" && bash .agents/pipeline/scripts/evidence.sh 1 unit-target-bad --command-id unit -- printf %s 2>&1)"; code=$?
+assert_eq "evidence rejects a targets command missing its target" "$code" 2
+assert_contains "evidence targets mismatch names configured command" "$out" "requires configured command"
 
 # gate.sh stamps head on skip too
 (cd "$repo" && bash .agents/pipeline/scripts/gate.sh 1 ux skip --reason "no ui" >/dev/null 2>&1); code=$?
 assert_eq "gate skip records head" "$(jq -r '.ux.head // ""' "$repo/.agent/1/reports/gates.json")" "$(git -C "$repo" rev-parse HEAD)"
+
+# verify-handoff rejects stale skip stamps on final gates, but not disabled gates
+repo="$(new_repo handoff-stale-skip)"
+mkdir -p "$repo/.agent/1"
+(cd "$repo" && printf '{"status":"running","startedAt":"2026-01-01T00:00:00Z"}\n' > .agent/1/run.json && bash .agents/pipeline/scripts/gate.sh 1 preview skip --reason "docs-only change; preview checks skipped" >/dev/null 2>&1)
+(cd "$repo" && printf 'export const b = 2\n' > src/b.ts && git add -A && git commit -qm code)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-handoff.sh 1 2>&1 || true)"
+assert_contains "verify-handoff rejects stale skip stamp" "$out" "gate stamped for another head"
+assert_contains "verify-handoff names stale skipped gate" "$out" "preview:"
+
+repo="$(new_repo handoff-disabled-skip)"
+mkdir -p "$repo/.agent/1"
+(cd "$repo" && printf '{"status":"running","startedAt":"2026-01-01T00:00:00Z"}\n' > .agent/1/run.json && bash .agents/pipeline/scripts/gate.sh 1 ux skip --reason "no ui" >/dev/null 2>&1)
+(cd "$repo" && printf 'export const b = 2\n' > src/b.ts && git add -A && git commit -qm code && jq '.gates.ux = false' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-handoff.sh 1 2>&1 || true)"
+assert_not_contains "verify-handoff excludes disabled gate from stale skip check" "$out" "gate stamped for another head"
 
 # portability lint
 out="$(bash "$pipeline/scripts/check-portability.sh" "$pipeline" 2>&1)"; code=$?
@@ -810,6 +843,13 @@ fi
 # --full override still produces full package
 (cd "$repo" && bash .agents/pipeline/scripts/review-package.sh 1 "$r3_head" --full >/dev/null 2>&1)
 assert_contains "review-package --full forces full mode" "$(cat "$repo/.agent/1/review-package.md")" "**Mode:** full"
+
+# review-package resolves baseBranch from resolved config instead of hardcoded main
+repo="$(new_repo review-basebranch)"
+(cd "$repo" && git branch develop HEAD && jq '.baseBranch = "develop"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && printf 'main only\n' > src/main-only.txt && git add -A && git commit -qm base-config)
+(cd "$repo" && git switch -qc feat/review && printf 'feature\n' > src/feature.txt && git add -A && git commit -qm feature && bash .agents/pipeline/scripts/review-package.sh 1 HEAD >/dev/null 2>&1)
+assert_contains "review-package uses configured baseBranch" "$(cat "$repo/.agent/1/review.diff")" "src/main-only.txt"
+assert_contains "review-package diff includes feature change" "$(cat "$repo/.agent/1/review.diff")" "src/feature.txt"
 
 # render-agents renders stage-worker and allows implementer to spawn it
 repo="$(new_repo stage-worker-render)"
@@ -983,6 +1023,19 @@ assert_eq "launch-ticket.sh --session writes session-id file" "$(cat "$repo/.age
 out="$(cd "$repo" && WORKTREE_ROOT="$wt_root" bash .agents/pipeline/scripts/launch-ticket.sh 7 "Demo ticket" HEAD 2>&1)"; code=$?
 assert_eq "launch-ticket.sh archives stopped attempt and prepares fresh worktree" "$code" 0
 assert_contains "launch-ticket.sh logs archived previous attempt" "$out" "archived the previous attempt"
+
+# launch-ticket.sh resolves baseBranch from config and falls back to a local branch
+repo="$(new_repo launch-basebranch)"
+(cd "$repo" && jq '.baseBranch = "develop"' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && printf 'develop only\n' > src/develop.txt && git add -A && git commit -qm develop-base && git branch develop HEAD)
+develop_sha="$(git -C "$repo" rev-parse develop)"
+out="$(cd "$repo" && WORKTREE_ROOT="$tmp/launch-basebranch-wts" bash .agents/pipeline/scripts/launch-ticket.sh 8 "Configured base" 2>&1)"; code=$?
+assert_eq "launch-ticket.sh uses configured baseBranch when base omitted" "$code" 0
+assert_eq "launch-ticket.sh checks out configured local base branch" "$(git -C "$(cat "$repo/.agent/8/worktree-path")" rev-parse HEAD)" "$develop_sha"
+base_c0="$(git -C "$repo" rev-parse HEAD~1)"
+(cd "$repo" && git update-ref refs/remotes/origin/develop "$base_c0")
+out="$(cd "$repo" && WORKTREE_ROOT="$tmp/launch-basebranch-wts" bash .agents/pipeline/scripts/launch-ticket.sh 9 "Origin base" 2>&1)"; code=$?
+assert_eq "launch-ticket.sh prefers origin/<baseBranch> when present" "$code" 0
+assert_eq "launch-ticket.sh checks out origin/<baseBranch>" "$(git -C "$(cat "$repo/.agent/9/worktree-path")" rev-parse HEAD)" "$base_c0"
 
 # environment roles: launch initializes configured roles; finish/abort teardown by role, never issue-as-PR
 repo="$(new_repo env-roles)"

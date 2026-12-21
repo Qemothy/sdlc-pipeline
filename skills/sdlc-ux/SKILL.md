@@ -8,7 +8,9 @@ disable-model-invocation: true
 
 Runs only when the diff touches a user-visible surface or the queries behind
 one; otherwise stamp `skip` with that reason. `sdlc-implement` builds to the
-craft rules below; this stage verifies them.
+craft rules below; this stage verifies them. Do **not** run the unit/integration
+test suite here — the implementer already ran `sdlc-test` before dispatching
+audits.
 
 ## Accessibility
 
