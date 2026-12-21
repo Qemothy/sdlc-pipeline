@@ -13,6 +13,21 @@ permissions:
     resource: "*"
     effect: allow
   - action: shell
+    resource: "*pytest*"
+    effect: deny
+  - action: shell
+    resource: "*unittest*"
+    effect: deny
+  - action: shell
+    resource: "*vitest*"
+    effect: deny
+  - action: shell
+    resource: "*jest*"
+    effect: deny
+  - action: shell
+    resource: "*npm* test*"
+    effect: deny
+  - action: shell
     resource: "*sdlc codehost pr ready*"
     effect: deny
   - action: shell
@@ -55,11 +70,11 @@ Rules:
   configured in `.agents/sdlc.json` `.audits`, never edit repository source
   files — write only under `.agent/<issue>/`, stamp your gate (`pass`, `fail`,
   `skip`, or `blocked`), and return concrete repros/findings for the parent
-  implementer to fix. **Never run the unit or integration test suite**
-  (`.commands.unit`, `.commands.integration`); the implementer runs `sdlc-test`
-  before dispatching audits and after fixing findings — read `reports/test.md`
-  instead. Only `sdlc-adversarial` runs standalone probes (`run-probe.sh`) and
-  `sdlc-security` runs targeted route/boundary requests.
+  implementer to fix. **Unit and integration test runners (`pytest`, `unittest`,
+  `vitest`, `jest`, `npm test`) are blocked by permissions** — the implementer
+  runs `sdlc-test` before dispatching audits and after fixing findings; read
+  `reports/test.md` instead. Only `sdlc-adversarial` runs standalone probes
+  (`run-probe.sh`) and `sdlc-security` runs targeted route/boundary requests.
 - **Boundaries.** Always open PRs with `--draft`. Never merge, delete branches,
   touch production, or dispatch subagents.
 

@@ -873,6 +873,10 @@ assert_contains "implementer renders default ux audit" "$(cat "$repo/.opencode/a
 assert_contains "implementer renders default code-simplification audit" "$(cat "$repo/.opencode/agents/implementer.md")" '`code-simplification` (skill `sdlc-code-simplification`, blocking)'
 assert_contains "stage-worker denies nested subagents" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'action: subagent'
 assert_contains "stage-worker documents parallel audit read-only rule" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'Parallel audit mode'
+assert_contains "stage-worker denies pytest shell execution" "$(cat "$repo/.opencode/agents/stage-worker.md")" 'resource: "*pytest*"'
+first_reviewer="$(ls "$repo/.opencode/agents"/reviewer-*.md | head -n 1)"
+assert_contains "reviewer restricts shell to read-only git" "$(cat "$first_reviewer")" 'resource: "git rev-parse*"'
+assert_not_contains "reviewer does not allow unrestricted shell" "$(awk '/action: shell/{getline; r=$0; getline; print r, $0}' "$first_reviewer")" 'resource: "*"     effect: allow'
 
 # gate.sh handles concurrent writes without losing gate entries
 repo="$(new_repo gate-concurrent)"
