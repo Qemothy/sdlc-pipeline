@@ -270,6 +270,56 @@ mv "$repo/.agent/1/reports/review-glm.tmp" "$repo/.agent/1/reports/review-glm.md
 (cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" >/dev/null 2>&1); code=$?
 assert_eq "verify-reviews accepts the pass once the blocking row is withdrawn" "$code" 0
 
+# verify-reviews + review-triage.md (Variant A: arbiter owns pass/fix; reviewers do not veto rejected noise)
+printf '**Reviewer:** glm  **Status:** fail\n**Round:** 1\n**Head:** %s\n| 1 | standards | blocking | regression | src/a.ts:1 | nit | - | rename |\n' "$head" > "$repo/.agent/1/reports/review-glm.md"
+cat > "$repo/.agent/1/reports/review-triage.md" <<EOF
+**Arbiter:** review-arbiter  **Verdict:** pass
+**Round:** 1
+**Head:** $head
+
+## Action list (FIX)
+| # | Sources | Axis | File:line | Verified Repro | Minimal Fix |
+|---|---------|------|-----------|----------------|-------------|
+
+## Rejected (noise / false positive / out of scope)
+| # | Sources | Axis | File:line | Reason & evidence |
+|---|---------|------|-----------|-------------------|
+| 1 | glm:1 | standards | src/a.ts:1 | Style preference without repro |
+EOF
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" 2>&1)"; code=$?
+assert_eq "verify-reviews accepts reviewer fail when review-triage.md certifies pass" "$code" 0
+assert_contains "verify-reviews logs arbiter override for failed reviewer" "$out" "overridden by review-triage.md pass"
+cat > "$repo/.agent/1/reports/review-triage.md" <<EOF
+**Arbiter:** review-arbiter  **Verdict:** pass
+**Round:** 1
+**Head:** $head
+
+## Action list (FIX)
+| # | Sources | Axis | File:line | Verified Repro | Minimal Fix |
+|---|---------|------|-----------|----------------|-------------|
+| 1 | glm:1 | spec | src/a.ts:1 | pytest | fix bug |
+EOF
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" 2>&1 || true)"
+assert_contains "verify-reviews rejects triage pass with non-empty FIX table" "$out" "says pass but still lists 1 item"
+sed -i 's/\*\*Verdict:\*\* pass/**Verdict:** fix/' "$repo/.agent/1/reports/review-triage.md"
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" 2>&1 || true)"
+assert_contains "verify-reviews rejects triage fix verdict" "$out" "review-triage.md says fix"
+cat > "$repo/.agent/1/reports/review-triage.md" <<EOF
+**Arbiter:** review-arbiter  **Verdict:** pass
+**Round:** 2
+**Head:** $head
+
+## Action list (FIX)
+| # | Sources | Axis | File:line | Verified Repro | Minimal Fix |
+|---|---------|------|-----------|----------------|-------------|
+EOF
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" 2>&1 || true)"
+assert_contains "verify-reviews rejects triage report from wrong round" "$out" "review-triage.md is not round 1"
+sed -i 's/\*\*Round:\*\* 2/**Round:** 1/' "$repo/.agent/1/reports/review-triage.md"
+rm -f "$repo/.agent/1/reports/review-qwen.md"
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 1 "$head" 2>&1 || true)"
+assert_contains "verify-reviews still requires every reviewer report even on triage pass" "$out" "missing .agent/1/reports/review-qwen.md"
+
 # ---------- ac-trace ----------
 repo="$(new_repo actrace)"
 mkdir -p "$repo/.agents/adapters"
