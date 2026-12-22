@@ -69,14 +69,14 @@ higher tier. Count **only product-logic source files** — ignore test files,
 YAML/JSON config files, docs, and mechanical path/rename edits. Record the
 level and rationale under `## Complexity` in `plan.md`:
 
-- **`simple` (1 round):** 1–2 product-logic files in a single module/layer,
-  **or** a mechanical cross-file refactor (e.g. centralizing helpers/paths) with
-  no new architectural seam or high-risk behaviour.
-- **`medium` (2 rounds):** 3–5 product-logic files with non-trivial logic across
-  multiple modules/seams (e.g. CLI + connector + compiler, or API + UI without
-  high-risk mechanics).
+- **`simple` (1 round):** 1–3 product-logic files, **or** a mechanical
+  cross-file refactor (e.g. centralizing helpers/paths) with no new
+  architectural seam or high-risk behaviour.
+- **`medium` (2 rounds):** 4–6 product-logic files with non-trivial logic across
+  multiple modules/seams (e.g. multi-module compiler/connector changes, or API +
+  UI without high-risk mechanics).
 - **`complex` (3 rounds):** Full-stack change (DB + API + UI) or new subsystem
-  (≥ 6 product-logic files with new seams), **or** genuine high-risk mechanics:
+  (≥ 7 product-logic files with new seams), **or** genuine high-risk mechanics:
   real authz/security/tenancy boundaries, non-trivial concurrency/threading or
   distributed state, destructive schema migration, or breaking API/contract
   redesign. *(Routine query refactors, adding nullable columns, or single-file
