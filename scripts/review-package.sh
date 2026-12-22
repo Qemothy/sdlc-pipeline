@@ -4,9 +4,9 @@
 # (and the ticket/spec), not the implementer's own test/adversarial reports, so
 # their judgement stays independent.
 #
-# Full rounds (initial rounds, or --full) diff from the merge-base (or
-# predecessor head) to HEAD. A fix-verify or extend round scopes the package
-# and review.diff to the fix delta since the prior reviewed head (Mode:
+# Full rounds (round 1, or --full) diff from the merge-base (or predecessor
+# head) to HEAD. A fix-verify round (rounds 2..N) scopes the package and
+# review.diff to the fix delta since the prior reviewed head (Mode:
 # fix-verify), listing the prior round's blocking findings so reviewers verify
 # fixes and check for regressions without re-auditing untouched lines.
 #
@@ -63,7 +63,7 @@ if [ "$force_full" -eq 0 ] && [ -f "$dir/reviews.json" ]; then
     cur_status="$(printf '%s' "$cur_json" | jq -r '.status // empty' 2>/dev/null || true)"
     cur_kind="$(printf '%s' "$cur_json" | jq -r '.kind // empty' 2>/dev/null || true)"
     cur_head="$(printf '%s' "$cur_json" | jq -r '.head // empty' 2>/dev/null || true)"
-    if [ "$cur_status" = "open" ] && { [ "$cur_kind" = "fix-verify" ] || [ "$cur_kind" = "extend" ]; } \
+    if [ "$cur_status" = "open" ] && [ "$cur_kind" = "fix-verify" ] \
        && [ "$cur_head" = "$head_sha" ]; then
       prev_json="$(jq -c '.rounds[-2] // null' "$dir/reviews.json" 2>/dev/null || echo "null")"
       prev_status="$(printf '%s' "$prev_json" | jq -r '.status // empty' 2>/dev/null || true)"

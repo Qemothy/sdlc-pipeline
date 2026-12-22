@@ -62,10 +62,37 @@ List what later deep stages cover:
 Also list inputs and conditions the spec is **silent** on that a reasonable user
 expects to work — one line each, pinned to the slice whose test owns it.
 
+## Complexity
+
+**Default to `simple`.** Escalate only when the change clearly crosses into a
+higher tier. Count **only product-logic source files** — ignore test files,
+YAML/JSON config files, docs, and mechanical path/rename edits. Record the
+level and rationale under `## Complexity` in `plan.md`:
+
+- **`simple` (1 round):** 1–3 product-logic files, **or** a mechanical
+  cross-file refactor (e.g. centralizing helpers/paths) with no new
+  architectural seam or high-risk behaviour.
+- **`medium` (2 rounds):** 4–6 product-logic files with non-trivial logic across
+  multiple modules/seams (e.g. multi-module compiler/connector changes, or API +
+  UI without high-risk mechanics).
+- **`complex` (3 rounds):** Full-stack change (DB + API + UI) or new subsystem
+  (≥ 7 product-logic files with new seams), **or** genuine high-risk mechanics:
+  real authz/security/tenancy boundaries, non-trivial concurrency/threading or
+  distributed state, destructive schema migration, or breaking API/contract
+  redesign. *(Routine query refactors, adding nullable columns, or single-file
+  performance fixes do not trigger `complex`.)*
+
+Complexity controls only the audit+review round budget (`.gates.complexityRounds`);
+it never disables audits. Once stamped by `gate.sh`, it is immutable.
+
 Write `.agent/<issue>/plan.md`:
 
 ```markdown
 **Status:** pass | blocked
+
+## Complexity
+- Level: simple | medium | complex
+- Rationale: <slices, layers, risk factors>
 
 ## Slices
 1. <behaviour>
@@ -103,8 +130,11 @@ None.
 
 ## Gate
 
-`pass` when every AC has a test and there are no blocking product questions.
+`pass` when every AC has a test, complexity is classified, and there are no
+blocking product questions.
 
 ```sh
-bash .agents/pipeline/scripts/gate.sh <issue> plan pass --artifact .agent/<issue>/plan.md
+bash .agents/pipeline/scripts/gate.sh <issue> plan pass \
+  --artifact .agent/<issue>/plan.md \
+  --complexity <simple|medium|complex>
 ```

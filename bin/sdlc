@@ -639,7 +639,8 @@ doctor() {
     def allowed($obj; $allowed_keys): ($obj == null) or (($obj | type == "object") and (($obj | keys) | all(. as $k | $allowed_keys | index($k))));
     [
       (if (allowed(.docs; ["agents","specs","glossary","adrs","prTemplate"])) then empty else "docs" end),
-      (if (allowed(.gates; ["ux","smoke","e2e","adversarial","coverage","reviewRounds"])) then empty else "gates" end),
+      (if (allowed(.gates; ["ux","smoke","e2e","adversarial","coverage","complexityRounds","reviewRounds"])) then empty else "gates" end),
+      (if (allowed(.gates.complexityRounds; ["simple","medium","complex"])) then empty else "gates.complexityRounds" end),
       (if (allowed(.tickets; ["readyLabel","needsInfoLabel","closingPattern"])) then empty else "tickets" end),
       (if (allowed(.environment; ["dev","preview","checks","docsOnlyCheck","urlPattern","checkMap"])) then empty else "environment" end),
       (if (allowed(.environment.dev; ["mode"])) then empty else "environment.dev" end),

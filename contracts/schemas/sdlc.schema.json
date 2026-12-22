@@ -82,7 +82,16 @@
         "e2e": { "type": "boolean", "default": true },
         "adversarial": { "type": "boolean", "default": true },
         "coverage": { "type": "boolean", "default": true },
-        "reviewRounds": { "type": "integer", "minimum": 1, "maximum": 10, "default": 5 }
+        "complexityRounds": {
+          "type": "object",
+          "properties": {
+            "simple": { "type": "integer", "minimum": 1, "maximum": 10, "default": 1 },
+            "medium": { "type": "integer", "minimum": 1, "maximum": 10, "default": 2 },
+            "complex": { "type": "integer", "minimum": 1, "maximum": 10, "default": 3 }
+          },
+          "additionalProperties": false
+        },
+        "reviewRounds": { "type": "integer", "minimum": 1, "maximum": 10, "default": 3 }
       },
       "additionalProperties": false
     },

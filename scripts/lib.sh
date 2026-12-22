@@ -184,3 +184,44 @@ sdlc_command_needs_env() {
     *) printf 'none\n' ;;
   esac
 }
+
+# Deterministic audit+review round budget for an issue.
+# Prefers the immutable .roundBudget stamped into .agent/<issue>/run.json at
+# plan pass. When absent, reads .complexity (simple|medium|complex) and
+# resolves .gates.complexityRounds.<complexity> (defaults: 1/2/3). Falls back
+# to .gates.reviewRounds (default 3) only when run.json has no complexity.
+sdlc_round_budget() {
+  local issue="$1"
+  local r run_file complexity recorded budget default_for_level
+  r="${root:-$(sdlc_root)}"
+  run_file="$r/.agent/$issue/run.json"
+  complexity=""
+  recorded=""
+  if [ -f "$run_file" ]; then
+    complexity="$(jq -r '.complexity // empty' "$run_file" 2>/dev/null || true)"
+    recorded="$(jq -r '.roundBudget // empty' "$run_file" 2>/dev/null || true)"
+  fi
+  case "$recorded" in
+    '' | *[!0-9]*) recorded="" ;;
+  esac
+  if [ -n "$recorded" ] && [ "$recorded" -ge 1 ]; then
+    printf '%s\n' "$recorded"
+    return 0
+  fi
+  case "$complexity" in
+    simple) default_for_level=1 ;;
+    medium) default_for_level=2 ;;
+    complex) default_for_level=3 ;;
+    *) default_for_level="" ;;
+  esac
+  if [ -n "$default_for_level" ]; then
+    budget="$(sdlc_config_get ".gates.complexityRounds.$complexity" "$default_for_level")"
+  else
+    budget="$(sdlc_config_get ".gates.reviewRounds" "3")"
+  fi
+  case "$budget" in
+    '' | *[!0-9]*) budget="${default_for_level:-3}" ;;
+  esac
+  [ "$budget" -ge 1 ] || budget="${default_for_level:-3}"
+  printf '%s\n' "$budget"
+}

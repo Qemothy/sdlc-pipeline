@@ -2,7 +2,7 @@
 # Records a pipeline gate with the real clock and the certified head.
 # The agent never types the timestamp or the head; this script reads both.
 #
-# Usage: gate.sh <issue> <stage> <status> [--artifact <path>]... [--reason <text>]
+# Usage: gate.sh <issue> <stage> <status> [--artifact <path>]... [--reason <text>] [--complexity <simple|medium|complex>]
 # Status: pending | pass | fail | blocked | skip
 set -euo pipefail
 
@@ -10,9 +10,9 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 source "$script_dir/lib.sh"
 
-issue="${1:?usage: gate.sh <issue> <stage> <status> [--artifact <path>]... [--reason <text>]}"
-stage="${2:?usage: gate.sh <issue> <stage> <status> [--artifact <path>]... [--reason <text>]}"
-status="${3:?usage: gate.sh <issue> <stage> <status> [--artifact <path>]... [--reason <text>]}"
+issue="${1:?usage: gate.sh <issue> <stage> <status> [--artifact <path>]... [--reason <text>] [--complexity <simple|medium|complex>]}"
+stage="${2:?usage: gate.sh <issue> <stage> <status> [--artifact <path>]... [--reason <text>] [--complexity <simple|medium|complex>]}"
+status="${3:?usage: gate.sh <issue> <stage> <status> [--artifact <path>]... [--reason <text>] [--complexity <simple|medium|complex>]}"
 shift 3
 
 case "$status" in
@@ -49,6 +49,7 @@ esac
 
 artifacts=()
 reason=""
+complexity=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --artifact)
@@ -59,12 +60,35 @@ while [ $# -gt 0 ]; do
       reason="${2:?--reason needs text}"
       shift 2
       ;;
+    --complexity)
+      complexity="${2:?--complexity needs simple|medium|complex}"
+      shift 2
+      ;;
     *)
       echo "gate: unexpected argument '$1'" >&2
       exit 1
       ;;
   esac
 done
+
+if [ -n "$complexity" ]; then
+  if [ "$stage" != "plan" ]; then
+    echo "gate: --complexity is only valid for the plan stage" >&2
+    exit 1
+  fi
+  case "$complexity" in
+    simple | medium | complex) ;;
+    *)
+      echo "gate: invalid complexity '$complexity' (simple|medium|complex)" >&2
+      exit 1
+      ;;
+  esac
+fi
+
+if [ "$stage" = "plan" ] && [ "$status" = "pass" ] && [ -z "$complexity" ]; then
+  echo "gate: plan pass needs --complexity <simple|medium|complex>" >&2
+  exit 1
+fi
 
 # A mandatory gate is never skipped: an honest stop is `blocked`. Only optional
 # stages, non-mandatory (or disabled) audits, and preview/smoke may record
@@ -109,7 +133,8 @@ if [ "$status" = "pass" ]; then
   fi
 fi
 
-dir="$root/.agent/$issue/reports"
+issue_dir="$root/.agent/$issue"
+dir="$issue_dir/reports"
 file="$dir/gates.json"
 mkdir -p "$dir"
 
@@ -126,12 +151,49 @@ case "$status" in
 esac
 at="$(date -Iseconds)"
 
-# A review pass is only real when all configured families named the current head
-# (or a docs-only delta after their round head).
+# Record immutable complexity and derived round budget into run.json on plan pass.
+if [ "$stage" = "plan" ] && [ "$status" = "pass" ] && [ -n "$complexity" ]; then
+  run_file="$issue_dir/run.json"
+  existing_complexity=""
+  existing_budget=""
+  if [ -f "$run_file" ]; then
+    existing_complexity="$(jq -r '.complexity // empty' "$run_file" 2>/dev/null || true)"
+    existing_budget="$(jq -r '.roundBudget // empty' "$run_file" 2>/dev/null || true)"
+    if [ -n "$existing_complexity" ] && [ "$existing_complexity" != "$complexity" ]; then
+      echo "gate: complexity is immutable once stamped by plan (existing: $existing_complexity, got: $complexity)" >&2
+      exit 1
+    fi
+  else
+    echo '{}' > "$run_file"
+  fi
+  case "$existing_budget" in
+    '' | *[!0-9]*) existing_budget="" ;;
+  esac
+  if [ -n "$existing_budget" ] && [ "$existing_budget" -ge 1 ]; then
+    budget="$existing_budget"
+  else
+    case "$complexity" in
+      simple) default_budget=1 ;;
+      medium) default_budget=2 ;;
+      complex) default_budget=3 ;;
+    esac
+    budget="$(sdlc_config_get ".gates.complexityRounds.$complexity" "$default_budget")"
+    case "$budget" in
+      '' | *[!0-9]*) budget="$default_budget" ;;
+    esac
+    [ "$budget" -ge 1 ] || budget="$default_budget"
+  fi
+  tmp_run="$(mktemp "$issue_dir/.run.json.XXXXXX")"
+  jq --arg c "$complexity" --argjson b "$budget" '.complexity = $c | .roundBudget = $b' "$run_file" > "$tmp_run"
+  mv "$tmp_run" "$run_file"
+fi
+
+# A review pass is only real when all configured families named the reviewed head
+# (and any final-round fix delta after round N passed check + test).
 if [ "$stage" = "review" ]; then
   case "$status" in
     pass | fail)
-      ledger="$root/.agent/$issue/reviews.json"
+      ledger="$issue_dir/reviews.json"
       review_head="$(jq -r '[.rounds[]] | last | .head // empty' "$ledger" 2>/dev/null || true)"
       if [ -z "$review_head" ]; then
         echo "gate: no review round recorded; run .agents/pipeline/scripts/review-round.sh start $issue <head>" >&2
@@ -139,8 +201,14 @@ if [ "$stage" = "review" ]; then
       fi
       if [ "$status" = "pass" ]; then
         bash "$root/.agents/pipeline/scripts/verify-reviews.sh" "$issue" "$head"
+        if [ "$head" != "$review_head" ]; then
+          bash "$root/.agents/pipeline/scripts/review-round.sh" close "$issue" "$review_head" pass --fixed-head "$head"
+        else
+          bash "$root/.agents/pipeline/scripts/review-round.sh" close "$issue" "$review_head" pass
+        fi
+      else
+        bash "$root/.agents/pipeline/scripts/review-round.sh" close "$issue" "$review_head" fail
       fi
-      bash "$root/.agents/pipeline/scripts/review-round.sh" close "$issue" "$review_head" "$status"
       ;;
   esac
 fi
@@ -150,7 +218,33 @@ if [ ${#artifacts[@]} -gt 0 ]; then
   artifacts_json="$(printf '%s\n' "${artifacts[@]}" | jq -R . | jq -s .)"
 fi
 
+record_audit_wave() {
+  [ "$is_audit" -eq 1 ] || return 0
+  case "$status" in
+    pass | fail) ;;
+    *) return 0 ;;
+  esac
+  local audit_file="$issue_dir/audit-rounds.json"
+  local max_rounds
+  max_rounds="$(sdlc_round_budget "$issue")"
+  [ -f "$audit_file" ] || printf '{"waves":[]}\n' > "$audit_file"
+  if jq -e --arg h "$head" '(.waves // []) | index($h) != null' "$audit_file" >/dev/null 2>&1; then
+    return 0
+  fi
+  local used
+  used="$(jq -r '(.waves // []) | length' "$audit_file")"
+  if [ "$used" -ge "$max_rounds" ]; then
+    echo "gate: audit round budget ($max_rounds) exhausted; apply final-round fixes, pass check+test, and stamp review pass" >&2
+    return 1
+  fi
+  local tmp_a
+  tmp_a="$(mktemp "$issue_dir/.audit-rounds.json.XXXXXX")"
+  jq --arg h "$head" '.waves = ((.waves // []) + [$h])' "$audit_file" > "$tmp_a"
+  mv "$tmp_a" "$audit_file"
+}
+
 update_gates_file() {
+  record_audit_wave || return 1
   [ -f "$file" ] || echo '{}' > "$file"
   local tmp
   tmp="$(mktemp "$dir/.gates.json.XXXXXX")"
@@ -193,4 +287,4 @@ else
   [ "$rc" -eq 0 ] || exit "$rc"
 fi
 
-echo "gate: $stage $status at $at${head:+ head $head}"
+echo "gate: $stage $status at $at${head:+ head $head}${complexity:+ complexity $complexity}"

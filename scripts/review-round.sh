@@ -1,39 +1,25 @@
 #!/usr/bin/env bash
-# Records a review round and refuses a duplicate dispatch at the same head.
+# Records deterministic audit+review rounds and enforces the complexity budget.
 #
-# The implementer calls `start` before dispatching the three reviewer
-# subagents. A second round at a head that is already open or certified is
-# refused; re-dispatching one family is allowed only with `--retry <family>`
-# and only while that family's report does not name the head.
+# Round budget comes from .agent/<issue>/run.json .complexity via
+# .gates.complexityRounds (simple=1, medium=2, complex=3; fallback
+# .gates.reviewRounds). Round 1 is always `full`; rounds 2..N are automatic
+# `fix-verify` rounds. Past N rounds no new round may open: final-round fixes
+# are verified by check+test and stamped with `gate.sh <issue> review pass`.
 #
-# Round budget: `.gates.reviewRounds` (default 5). Rounds 1 and 2 are ordinary.
-# Round 3 verifies round 2's blocking fixes (`--fix-verify`). Rounds 4 through
-# the budget are convergent extensions (`--extend`): the previous round closed
-# `fail`, every blocking finding it recorded has a `--resolves
-# <family:id>=<commit>`, and the delta between the reviewed head and the new
-# head is fix-only (tests and docs allowed). The blocking count must not grow
-# between rounds. Past the budget the head is blocked and a human decides next.
-#
-# Each new round first keeps the previous round's reports under
-# `reports/rounds/round-<n>/`, so a later round never erases the evidence
-# for the findings it answers.
-#
-# A pass round is not reopened for a docs/evidence-only or test-only delta:
-# verify-reviews.sh accepts that delta after the certified head. A clean
-# rebase with the same source changes (and only test/docs adaptation) is
-# carried forward with `rebase`, which records the new head on the round.
+# Each new round archives the previous round's reports under
+# `reports/rounds/round-<n>/`. A technical `--retry <family>` after a stalled
+# reviewer never spends a round.
 #
 # Usage:
-#   review-round.sh start <issue> <head> [--retry <family> | --fix-verify
-#                                             | --extend --reason <text>
-#                                               --resolves <family:id>=<commit>...]
+#   review-round.sh start <issue> <head> [--retry <family>]
 #   review-round.sh rebase <issue> <head> [--base <base>] --reason <text>
-#   review-round.sh close <issue> <head> <pass|fail> [--blocking <family:id>=<paths>...]
+#   review-round.sh close <issue> <head> <pass|fail> [--blocking <family:id>=<paths>...] [--fixed-head <head>]
 #   review-round.sh status <issue>
 set -euo pipefail
 
 usage() {
-  sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 }
 
@@ -44,6 +30,7 @@ shift
 root="$(git rev-parse --show-toplevel)"
 # shellcheck source=delta-classify.sh
 source "$root/.agents/pipeline/scripts/delta-classify.sh"
+# shellcheck source=lib.sh
 source "$root/.agents/pipeline/scripts/lib.sh"
 [ -n "${1:-}" ] || usage
 
@@ -53,11 +40,7 @@ dir="$root/.agent/$issue"
   echo "review-round: invalid ticket id '$issue'" >&2
   exit 2
 }
-max_rounds="$(sdlc_manifest_get ".gates.reviewRounds" "5")"
-case "$max_rounds" in
-'' | *[!0-9]*) max_rounds=5 ;;
-esac
-[ "$max_rounds" -ge 1 ] || max_rounds=5
+max_rounds="$(sdlc_round_budget "$issue")"
 file="$dir/reviews.json"
 reports_dir="$dir/reports"
 mapfile -t families < <(sdlc_reviewer_names)
@@ -117,10 +100,6 @@ start)
   head="$(git rev-parse --verify "${head}^{commit}")"
 
   retry=""
-  fix_verify=0
-  extend=0
-  reason=""
-  resolves=()
   while [ $# -gt 0 ]; do
     case "$1" in
     --retry)
@@ -131,51 +110,12 @@ start)
       }
       shift 2
       ;;
-    --fix-verify)
-      fix_verify=1
-      shift
-      ;;
-    --extend)
-      extend=1
-      shift
-      ;;
-    --resolves)
-      [ -n "${2:-}" ] || {
-        echo "review-round: --resolves needs <family:id>=<commit>" >&2
-        exit 1
-      }
-      resolves+=("$2")
-      shift 2
-      ;;
-    --reason)
-      reason="${2:-}"
-      [ -n "$reason" ] || {
-        echo "review-round: --reason needs text" >&2
-        exit 1
-      }
-      shift 2
-      ;;
     *)
       echo "review-round: unknown argument '$1'" >&2
       exit 1
       ;;
     esac
   done
-
-  if [ -n "$retry" ] && [ "$fix_verify" -eq 1 ]; then
-    echo "review-round: --retry and --fix-verify cannot be combined" >&2
-    exit 1
-  fi
-
-  if [ "$extend" -eq 1 ] && { [ -n "$retry" ] || [ "$fix_verify" -eq 1 ]; }; then
-    echo "review-round: --extend cannot be combined with --retry or --fix-verify" >&2
-    exit 1
-  fi
-
-  if [ "$extend" -ne 1 ] && { [ "${#resolves[@]}" -gt 0 ] || [ -n "$reason" ]; }; then
-    echo "review-round: --resolves and --reason belong to --extend" >&2
-    exit 1
-  fi
 
   if [ -n "$retry" ] && ! is_family "$retry"; then
     echo "review-round: unknown reviewer family '$retry' (${families[*]})" >&2
@@ -224,7 +164,7 @@ start)
       ;;
     pass)
       echo "review-round: head ${head:0:7} was already certified in round $round" >&2
-      echo "  a new opinion requires a new head (fix or amend, then dispatch round $((round + 1)))" >&2
+      echo "  a new opinion requires a new head (fix, then dispatch round $((round + 1)))" >&2
       ;;
     *)
       echo "review-round: round $round at ${head:0:7} is closed ($status)" >&2
@@ -252,135 +192,12 @@ start)
   fi
 
   if [ "$next" -gt "$max_rounds" ]; then
-    echo "review-round: all $max_rounds review rounds are used; the head is blocked and a human decides next" >&2
-    exit 1
-  fi
-  if [ "$next" -eq 3 ] && [ "$fix_verify" -ne 1 ]; then
-    echo "review-round: round 3 verifies round 2's blocking fixes; start it with --fix-verify" >&2
-    exit 1
-  fi
-  if [ "$fix_verify" -eq 1 ] && { [ "$next" -ne 3 ] || [ "$last_status" != "fail" ]; }; then
-    echo "review-round: --fix-verify is only for round 3, after round 2 closed fail (next is $next, last is '${last_status:-none}')" >&2
-    exit 1
-  fi
-  if [ "$next" -ge 4 ] && [ "$extend" -ne 1 ]; then
-    echo "review-round: rounds 4 through $max_rounds are convergent extensions; start one with --extend" >&2
+    echo "review-round: round budget ($max_rounds) exhausted; apply final-round fixes, pass check+test, and stamp review pass" >&2
     exit 1
   fi
 
-  resolved_json="[]"
-  if [ "$extend" -eq 1 ]; then
-    if [ "$next" -lt 4 ]; then
-      echo "review-round: --extend is for rounds 4 through $max_rounds; rounds 1-3 have their own modes" >&2
-      exit 1
-    fi
-    if [ "$last_status" != "fail" ]; then
-      echo "review-round: --extend needs the previous round closed fail (last is '${last_status:-none}')" >&2
-      exit 1
-    fi
-    if [ "${#resolves[@]}" -eq 0 ]; then
-      echo "review-round: --extend needs --resolves <family:id>=<commit> for every blocking finding" >&2
-      exit 1
-    fi
-
-    prev_head="$(jq -r '.rounds[-1].head' "$file")"
-    if [ "$head" = "$prev_head" ]; then
-      echo "review-round: --extend needs a new head; ${head:0:7} is the reviewed head" >&2
-      exit 1
-    fi
-    if ! git merge-base --is-ancestor "$prev_head" "$head"; then
-      echo "review-round: ${head:0:7} does not descend from the reviewed head ${prev_head:0:7}" >&2
-      exit 1
-    fi
-
-    blocking_json="$(jq -c '.rounds[-1].blocking // empty' "$file")"
-    if [ -z "$blocking_json" ] || [ "$blocking_json" = "[]" ] || [ "$blocking_json" = "null" ]; then
-      echo "review-round: round $((next - 1)) recorded no blocking findings; close it with --blocking <family:id>=<paths> before an extension" >&2
-      exit 1
-    fi
-
-    declare -A resolved_commit=()
-    declare -A allowed_path=()
-    for entry in "${resolves[@]}"; do
-      id="${entry%%=*}"
-      commit="${entry#*=}"
-      if [ "$id" = "$entry" ] || [ -z "$commit" ]; then
-        echo "review-round: --resolves needs <family:id>=<commit>, got '$entry'" >&2
-        exit 1
-      fi
-      fam="${id%%:*}"
-      rest="${id#*:}"
-      if [ "$fam" = "$id" ] || [ -z "$rest" ] || ! is_family "$fam" || ! [[ "$rest" =~ ^[A-Za-z0-9._-]+$ ]]; then
-        echo "review-round: resolve id must be <family:id> with family in (${families[*]}), got '$id'" >&2
-        exit 1
-      fi
-      if [ -n "${resolved_commit[$id]:-}" ]; then
-        echo "review-round: '$id' is resolved twice" >&2
-        exit 1
-      fi
-      commit="$(git rev-parse --verify "${commit}^{commit}" 2>/dev/null)" || {
-        echo "review-round: resolve commit '$commit' is not a commit" >&2
-        exit 1
-      }
-      if ! git rev-list "${prev_head}..${head}" | grep -qx "$commit"; then
-        echo "review-round: resolve commit ${commit:0:7} is not in ${prev_head:0:7}..${head:0:7}" >&2
-        exit 1
-      fi
-      resolved_commit[$id]="$commit"
-    done
-
-    missing=""
-    while IFS= read -r id; do
-      [ -n "${resolved_commit[$id]:-}" ] || missing+="$id"$'\n'
-    done < <(jq -r '.rounds[-1].blocking[] | .id' "$file")
-    if [ -n "$missing" ]; then
-      printf 'review-round: unresolved blocking finding(s):\n%s' "$missing" >&2
-      exit 1
-    fi
-
-    while IFS= read -r id; do
-      [ -n "${resolved_commit[$id]:-}" ] || continue
-      while IFS= read -r path; do
-        path="${path#./}"
-        [ -n "$path" ] && allowed_path[$path]=1
-      done < <(jq -r --arg id "$id" '.rounds[-1].blocking[] | select(.id == $id) | .files[]' "$file")
-    done < <(jq -r '.rounds[-1].blocking[].id' "$file")
-
-    changed=""
-    while IFS= read -r commit; do
-      while IFS= read -r path; do
-        [ -n "$path" ] && changed+="$path"$'\n'
-      done < <(git show --pretty=format: --name-only "$commit")
-    done < <(git rev-list --no-merges "${prev_head}..${head}")
-    changed="$(printf '%s' "$changed" | sort -u | sed '/^$/d')"
-
-    uncovered=""
-    while IFS= read -r path; do
-      [ -n "$path" ] || continue
-      if is_doc_path "$path"; then continue; fi
-      [ -n "${allowed_path[$path]:-}" ] || uncovered+="$path"$'\n'
-    done <<< "$changed"
-    if [ -n "$uncovered" ]; then
-      printf 'review-round: the fix delta touches files no blocking finding names:\n%s' "$uncovered" >&2
-      echo "  name them in close --blocking, or keep the extension to the recorded findings" >&2
-      exit 1
-    fi
-
-    prev_blocking="$(jq -r '.rounds[-1].blocking | length' "$file")"
-    prevprev_blocking="$(jq -r '.rounds[-2].blocking // empty | if type == "array" then length else empty end' "$file")"
-    if [ -n "$prevprev_blocking" ] && [ "$prev_blocking" -gt "$prevprev_blocking" ]; then
-      echo "review-round: blocking findings grew from $prevprev_blocking to $prev_blocking; the loop is diverging and a human decides next" >&2
-      exit 1
-    fi
-
-    resolved_json="$(for id in "${!resolved_commit[@]}"; do
-      jq -cn --arg id "$id" --arg commit "${resolved_commit[$id]}" '{id: $id, commit: $commit}'
-    done | jq -s '.')"
-  fi
-
-  kind="initial"
-  [ "$fix_verify" -eq 1 ] && kind="fix-verify"
-  [ "$extend" -eq 1 ] && kind="extend"
+  kind="full"
+  [ "$next" -ge 2 ] && kind="fix-verify"
 
   # Keep the previous round's reports before this round's dispatch overwrites
   # the same paths. Copies, so the current paths still hold the latest round.
@@ -407,7 +224,7 @@ start)
   fi
 
   reports_json="$(printf '%s\n' "${families[@]}" | jq -R -s 'split("\n") | map(select(length > 0)) | map({key: ., value: ("reports/review-" + . + ".md")}) | from_entries')"
-  write --argjson n "$next" --arg head "$head" --arg base "$base" --arg at "$(date -Iseconds)" --arg kind "$kind" --argjson resolved "$resolved_json" --arg reason "$reason" --argjson reports "$reports_json" '
+  write --argjson n "$next" --arg head "$head" --arg base "$base" --arg at "$(date -Iseconds)" --arg kind "$kind" --argjson reports "$reports_json" '
     .rounds += [{
       round: $n,
       kind: $kind,
@@ -416,13 +233,11 @@ start)
       startedAt: $at,
       status: "open",
       reports: $reports,
-      retries: [],
-      resolved: $resolved,
-      reason: (if $reason == "" then null else $reason end)
+      retries: []
     }]
   '
 
-  echo "review-round: round $next at ${head:0:7}"
+  echo "review-round: round $next/$max_rounds ($kind) at ${head:0:7}"
   echo "  dispatch exactly one subagent per family, all configured families concurrently"
   echo "  write .agent/$issue/reports/review-<family>.md with **Round:** $next and **Head:** $head"
   ;;
@@ -482,7 +297,7 @@ rebase)
     exit 1
   fi
   old_head="$(jq -r '.head' <<< "$round_json")"
-  old_effective="$(jq -r '.rebasedTo // .head' <<< "$round_json")"
+  old_effective="$(jq -r '.rebasedTo // .fixedHead // .head' <<< "$round_json")"
   old_base="$(jq -r '.base // empty' <<< "$round_json")"
   if [ -z "$old_base" ]; then
     echo "review-round: round $round has no base to compare the rebase against" >&2
@@ -554,6 +369,7 @@ close)
   esac
   shift 3
   blocking=()
+  fixed_head=""
   while [ $# -gt 0 ]; do
     case "$1" in
     --blocking)
@@ -562,6 +378,14 @@ close)
         exit 1
       }
       blocking+=("$2")
+      shift 2
+      ;;
+    --fixed-head)
+      [ -n "${2:-}" ] || {
+        echo "review-round: --fixed-head needs a commit" >&2
+        exit 1
+      }
+      fixed_head="$(git rev-parse --verify "${2}^{commit}")"
       shift 2
       ;;
     *)
@@ -603,19 +427,20 @@ close)
     done
   fi
 
-  write --argjson r "$round" --arg status "$status" --arg at "$(date -Iseconds)" --argjson blocking "$blocking_json" '
+  write --argjson r "$round" --arg status "$status" --arg at "$(date -Iseconds)" --argjson blocking "$blocking_json" --arg fixed_head "$fixed_head" '
     .rounds = [.rounds[] | if .round == $r then
       .status = $status
       | .closedAt = $at
       | .retries = ((.retries // []) | map(.status = $status))
       | (if $blocking != null then .blocking = $blocking else . end)
+      | (if $fixed_head != "" then .fixedHead = $fixed_head else . end)
     else . end]
   '
-  echo "review-round: round $round at ${head:0:7} closed $status"
+  echo "review-round: round $round at ${head:0:7} closed $status${fixed_head:+ (fixed at ${fixed_head:0:7})}"
   ;;
 
 status)
-  jq -r '.rounds[] | "round \(.round)\t\(.head[0:7])\t\(.status)\t\(.startedAt)"' "$file"
+  jq -r --argjson max "$max_rounds" '.rounds[] | "round \(.round)/\($max)\t\(.kind // "full")\t\(.head[0:7])\t\(.status)\t\(.startedAt)"' "$file"
   ;;
 
 *)
