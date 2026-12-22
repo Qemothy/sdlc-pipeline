@@ -64,16 +64,23 @@ expects to work — one line each, pinned to the slice whose test owns it.
 
 ## Complexity
 
-Classify the ticket deterministically (**highest factor wins**) and record the
+**Default to `simple`.** Escalate only when the change clearly crosses into a
+higher tier. Count **only product-logic source files** — ignore test files,
+YAML/JSON config files, docs, and mechanical path/rename edits. Record the
 level and rationale under `## Complexity` in `plan.md`:
 
-- **`simple` (1 round):** 1–2 slices, small local diff (≤ 3 files / ~≤ 150 LOC),
-  single layer, no high-risk factors.
-- **`medium` (2 rounds):** 2–4 slices or ~150–400 LOC, multi-file or 2-layer
-  change (e.g. API + UI), no critical risk factors.
-- **`complex` (3 rounds):** ≥ 4 slices or > 400 LOC, **or** any high-risk factor
-  (DB/schema migration, authz/security/tenancy, concurrency/transactions, or
-  architectural/API contract changes).
+- **`simple` (1 round):** 1–2 product-logic files in a single module/layer,
+  **or** a mechanical cross-file refactor (e.g. centralizing helpers/paths) with
+  no new architectural seam or high-risk behaviour.
+- **`medium` (2 rounds):** 3–5 product-logic files with non-trivial logic across
+  multiple modules/seams (e.g. CLI + connector + compiler, or API + UI without
+  high-risk mechanics).
+- **`complex` (3 rounds):** Full-stack change (DB + API + UI) or new subsystem
+  (≥ 6 product-logic files with new seams), **or** genuine high-risk mechanics:
+  real authz/security/tenancy boundaries, non-trivial concurrency/threading or
+  distributed state, destructive schema migration, or breaking API/contract
+  redesign. *(Routine query refactors, adding nullable columns, or single-file
+  performance fixes do not trigger `complex`.)*
 
 Complexity controls only the audit+review round budget (`.gates.complexityRounds`);
 it never disables audits. Once stamped by `gate.sh`, it is immutable.
