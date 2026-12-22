@@ -392,6 +392,12 @@ assert_eq "run.json records complexity" "$(jq -r '.complexity' "$repo/.agent/12/
 assert_eq "run.json records roundBudget 3 for complex" "$(jq -r '.roundBudget' "$repo/.agent/12/run.json")" "3"
 out="$(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 12 plan pass --artifact .agent/12/plan.md --complexity simple 2>&1 || true)"
 assert_contains "gate.sh refuses mutating complexity once stamped" "$out" "complexity is immutable"
+# The stamped roundBudget stays authoritative if the manifest config changes
+# or plan is re-stamped at the same complexity.
+(cd "$repo" && jq '.gates.complexityRounds.complex = 9' .agents/sdlc.json > .agents/sdlc.json.tmp && mv .agents/sdlc.json.tmp .agents/sdlc.json && git add -A && git commit -qm config)
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 12 plan pass --artifact .agent/12/plan.md --complexity complex >/dev/null 2>&1); code=$?
+assert_eq "gate.sh allows re-stamping plan at the same complexity" "$code" 0
+assert_eq "re-stamping plan keeps the stamped roundBudget" "$(jq -r '.roundBudget' "$repo/.agent/12/run.json")" "3"
 
 h1="$(git -C "$repo" rev-parse HEAD)"
 (cd "$repo" && bash .agents/pipeline/scripts/review-round.sh start 12 "$h1" >/dev/null 2>&1); code=$?
@@ -458,6 +464,38 @@ printf 'ok\n' > "$repo/.agent/15/reports/test.md"
 (cd "$repo" && bash .agents/pipeline/scripts/gate.sh 15 review pass --artifact .agent/15/reports/review.md >/dev/null 2>&1); code=$?
 assert_eq "gate.sh review pass accepts final-round fix once check+test pass" "$code" 0
 assert_eq "reviews.json records fixedHead on final-round fix" "$(jq -r '.rounds[0].fixedHead' "$repo/.agent/15/reviews.json")" "$hs2"
+# A test-only delta after fixedHead carries forward; a source delta does not.
+(cd "$repo" && mkdir -p tests && printf 'export const t = 1\n' > tests/t.test.ts && git add -A && git commit -qm test-only)
+hs_test="$(git -C "$repo" rev-parse HEAD)"
+(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 15 "$hs_test" >/dev/null 2>&1); code=$?
+assert_eq "verify-reviews carries a test-only delta after final fixedHead" "$code" 0
+(cd "$repo" && printf 'export const more = 2\n' > src/more.ts && git add -A && git commit -qm post-fix)
+hs3="$(git -C "$repo" rev-parse HEAD)"
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 15 "$hs3" 2>&1 || true)"
+assert_contains "verify-reviews rejects source delta after final fixedHead" "$out" "source changed after the reviewed head"
+
+# A clean pass at the final budget cannot absorb a later source delta.
+repo="$(new_repo rr-pass-delta)"
+mkdir -p "$repo/.agent/16/reports"
+printf 'plan\n' > "$repo/.agent/16/plan.md"
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 16 plan pass --artifact .agent/16/plan.md --complexity simple >/dev/null 2>&1)
+hp1="$(git -C "$repo" rev-parse HEAD)"
+(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh start 16 "$hp1" >/dev/null 2>&1)
+for fam in glm haiku qwen; do
+  printf '**Reviewer:** %s  **Status:** pass\n**Round:** 1\n**Head:** %s\n' "$fam" "$hp1" > "$repo/.agent/16/reports/review-$fam.md"
+done
+printf 'Round 1 at %s\n' "${hp1:0:7}" > "$repo/.agent/16/reports/review.md"
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 16 review pass --artifact .agent/16/reports/review.md >/dev/null 2>&1)
+(cd "$repo" && printf 'export const b = 2\n' > src/a.ts && git add -A && git commit -qm change)
+hp2="$(git -C "$repo" rev-parse HEAD)"
+printf 'ok\n' > "$repo/.agent/16/reports/check.md"
+printf 'ok\n' > "$repo/.agent/16/reports/test.md"
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 16 check pass --artifact .agent/16/reports/check.md >/dev/null 2>&1)
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 16 test pass --artifact .agent/16/reports/test.md >/dev/null 2>&1)
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 16 "$hp2" 2>&1 || true)"
+assert_contains "verify-reviews rejects source delta after a clean final-round pass" "$out" "source changed after the reviewed head"
+out="$(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 16 review pass --artifact .agent/16/reports/review.md 2>&1 || true)"
+assert_contains "gate.sh refuses review pass for source delta after clean final pass" "$out" "source changed after the reviewed head"
 
 repo="$(new_repo rr-string)"
 hs="$(git -C "$repo" rev-parse HEAD)"

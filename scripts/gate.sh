@@ -154,8 +154,11 @@ at="$(date -Iseconds)"
 # Record immutable complexity and derived round budget into run.json on plan pass.
 if [ "$stage" = "plan" ] && [ "$status" = "pass" ] && [ -n "$complexity" ]; then
   run_file="$issue_dir/run.json"
+  existing_complexity=""
+  existing_budget=""
   if [ -f "$run_file" ]; then
     existing_complexity="$(jq -r '.complexity // empty' "$run_file" 2>/dev/null || true)"
+    existing_budget="$(jq -r '.roundBudget // empty' "$run_file" 2>/dev/null || true)"
     if [ -n "$existing_complexity" ] && [ "$existing_complexity" != "$complexity" ]; then
       echo "gate: complexity is immutable once stamped by plan (existing: $existing_complexity, got: $complexity)" >&2
       exit 1
@@ -163,16 +166,23 @@ if [ "$stage" = "plan" ] && [ "$status" = "pass" ] && [ -n "$complexity" ]; then
   else
     echo '{}' > "$run_file"
   fi
-  case "$complexity" in
-    simple) default_budget=1 ;;
-    medium) default_budget=2 ;;
-    complex) default_budget=3 ;;
+  case "$existing_budget" in
+    '' | *[!0-9]*) existing_budget="" ;;
   esac
-  budget="$(sdlc_config_get ".gates.complexityRounds.$complexity" "$default_budget")"
-  case "$budget" in
-    '' | *[!0-9]*) budget="$default_budget" ;;
-  esac
-  [ "$budget" -ge 1 ] || budget="$default_budget"
+  if [ -n "$existing_budget" ] && [ "$existing_budget" -ge 1 ]; then
+    budget="$existing_budget"
+  else
+    case "$complexity" in
+      simple) default_budget=1 ;;
+      medium) default_budget=2 ;;
+      complex) default_budget=3 ;;
+    esac
+    budget="$(sdlc_config_get ".gates.complexityRounds.$complexity" "$default_budget")"
+    case "$budget" in
+      '' | *[!0-9]*) budget="$default_budget" ;;
+    esac
+    [ "$budget" -ge 1 ] || budget="$default_budget"
+  fi
   tmp_run="$(mktemp "$issue_dir/.run.json.XXXXXX")"
   jq --arg c "$complexity" --argjson b "$budget" '.complexity = $c | .roundBudget = $b' "$run_file" > "$tmp_run"
   mv "$tmp_run" "$run_file"

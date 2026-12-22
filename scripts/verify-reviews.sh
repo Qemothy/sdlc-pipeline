@@ -59,16 +59,38 @@ fi
 
 is_final_round_fix=0
 delta_kind_after=""
+final_fix_gate_head="$head"
+fixed_head_valid=0
+
+# A certified final-round fix is frozen at fixedHead: only a non-source delta
+# may follow it. Before that certification, an open/failed final round may fix
+# findings at a new head once check+test pass there (verified below).
+if [ -n "$fixed_head" ] && [ "$round" -eq "$max_rounds" ]; then
+  if [ "$fixed_head" = "$head" ]; then
+    fixed_head_valid=1
+  elif git merge-base --is-ancestor "$fixed_head" "$head" 2>/dev/null; then
+    fixed_delta="$(delta_kind "$fixed_head" "$head")"
+    case "$fixed_delta" in
+      docs-only | test-only | none)
+        fixed_head_valid=1
+        final_fix_gate_head="$fixed_head"
+        ;;
+    esac
+  fi
+fi
+
 if [ "$effective_reviewed" != "$head" ]; then
   if git merge-base --is-ancestor "$effective_reviewed" "$head" 2>/dev/null; then
     delta_kind_after="$(delta_kind "$effective_reviewed" "$head")"
-    if [ "$delta_kind_after" = "source" ] && [ "$round" -eq "$max_rounds" ]; then
+    if [ "$fixed_head_valid" -eq 1 ]; then
+      is_final_round_fix=1
+    elif [ -z "$fixed_head" ] && [ "$delta_kind_after" = "source" ] \
+      && [ "$round" -eq "$max_rounds" ] && [ "$round_status" != "pass" ]; then
+      # Final-round batch fixes answer an open/failed round; a source delta
+      # after a clean pass has no findings to fix and no round N+1 to reopen.
       is_final_round_fix=1
     fi
   fi
-fi
-if [ -n "$fixed_head" ] && [ "$round" -eq "$max_rounds" ]; then
-  is_final_round_fix=1
 fi
 
 case "$round_status" in
@@ -286,15 +308,15 @@ if [ "$effective_reviewed" != "$head" ]; then
         g_head="$(jq -r --arg g "$req_gate" '.[$g].head // empty' "$gates_file" 2>/dev/null || true)"
         g_ok=0
         if [ "$g_status" = "pass" ] && [ -n "$g_head" ]; then
-          if [ "$g_head" = "$head" ]; then
+          if [ "$g_head" = "$final_fix_gate_head" ]; then
             g_ok=1
-          elif git merge-base --is-ancestor "$g_head" "$head" 2>/dev/null; then
-            g_delta="$(delta_kind "$g_head" "$head")"
+          elif git merge-base --is-ancestor "$g_head" "$final_fix_gate_head" 2>/dev/null; then
+            g_delta="$(delta_kind "$g_head" "$final_fix_gate_head")"
             [ "$g_delta" = "docs-only" ] && g_ok=1
           fi
         fi
         if [ "$g_ok" -ne 1 ]; then
-          echo "review-gate: final-round fixes at ${head:0:7} require passing $req_gate gate at ${head:0:7}" >&2
+          echo "review-gate: final-round fixes at ${head:0:7} require passing $req_gate gate at ${final_fix_gate_head:0:7}" >&2
           fail=1
         fi
       done
