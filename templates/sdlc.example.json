@@ -39,7 +39,7 @@
     "e2e": true,
     "adversarial": true,
     "coverage": true,
-    "reviewRounds": 5
+    "complexityRounds": { "simple": 1, "medium": 2, "complex": 3 }
   },
   "tickets": {
     "readyLabel": "ready-for-agent",

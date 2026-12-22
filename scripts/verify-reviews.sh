@@ -48,9 +48,37 @@ round="$(jq -r '.round' <<< "$round_json")"
 round_status="$(jq -r '.status' <<< "$round_json")"
 reviewed="$(jq -r '.head' <<< "$round_json")"
 reviewed_short="${reviewed:0:7}"
+fixed_head="$(jq -r '.fixedHead // empty' <<< "$round_json")"
+effective_reviewed="$(jq -r '.rebasedTo // .head' <<< "$round_json")"
+max_rounds="$(sdlc_round_budget "$issue")"
+
+if [ "$round" -gt "$max_rounds" ]; then
+  echo "review-gate: round $round exceeds complexity round budget ($max_rounds)" >&2
+  exit 1
+fi
+
+is_final_round_fix=0
+delta_kind_after=""
+if [ "$effective_reviewed" != "$head" ]; then
+  if git merge-base --is-ancestor "$effective_reviewed" "$head" 2>/dev/null; then
+    delta_kind_after="$(delta_kind "$effective_reviewed" "$head")"
+    if [ "$delta_kind_after" = "source" ] && [ "$round" -eq "$max_rounds" ]; then
+      is_final_round_fix=1
+    fi
+  fi
+fi
+if [ -n "$fixed_head" ] && [ "$round" -eq "$max_rounds" ]; then
+  is_final_round_fix=1
+fi
 
 case "$round_status" in
 open | pass) ;;
+fail)
+  if [ "$is_final_round_fix" -ne 1 ]; then
+    echo "review-gate: round $round at $reviewed_short is $round_status, not pass" >&2
+    exit 1
+  fi
+  ;;
 superseded)
   echo "review-gate: round $round at $reviewed_short was superseded by a later round" >&2
   exit 1
@@ -64,6 +92,8 @@ esac
 # Optional arbiter triage report: when present and certifying this round and
 # head with **Verdict:** pass and an empty Action list (FIX), reviewer-level
 # fails on rejected noise are overridden instead of deadlocking the gate.
+# On the final round (round == max_rounds), **Verdict:** fix is also accepted
+# once final-round fixes pass check + test at HEAD.
 arbiter_pass=0
 triage="$dir/review-triage.md"
 if [ -f "$triage" ]; then
@@ -112,8 +142,12 @@ if [ -f "$triage" ]; then
       arbiter_pass=1
     fi
   elif grep -qE "\*\*Verdict:\*\* *fix" "$triage"; then
-    echo "review-gate: reports/review-triage.md says fix" >&2
-    fail=1
+    if [ "$is_final_round_fix" -eq 1 ]; then
+      arbiter_pass=1
+    else
+      echo "review-gate: reports/review-triage.md says fix" >&2
+      fail=1
+    fi
   else
     echo "review-gate: reports/review-triage.md has no **Verdict:** pass|fix" >&2
     fail=1
@@ -142,7 +176,9 @@ for family in "${families[@]}"; do
   fi
 
   if grep -qE "\*\*Status:\*\* *fail" "$report"; then
-    if [ "$arbiter_pass" -eq 1 ]; then
+    if [ "$is_final_round_fix" -eq 1 ]; then
+      echo "review-gate: $report_rel says fail (accepted: final-round fix)"
+    elif [ "$arbiter_pass" -eq 1 ]; then
       echo "review-gate: $report_rel says fail (overridden by review-triage.md pass)"
     else
       echo "review-gate: $report_rel says fail" >&2
@@ -238,15 +274,31 @@ elif ! grep -q "$reviewed_short" "$aggregate"; then
   fail=1
 fi
 
-effective_reviewed="$(jq -r '.rebasedTo // .head' <<< "$round_json")"
-delta_kind_after=""
 if [ "$effective_reviewed" != "$head" ]; then
   if ! git merge-base --is-ancestor "$effective_reviewed" "$head"; then
     echo "review-gate: reviewed head ${effective_reviewed:0:7} is not an ancestor of ${head:0:7}" >&2
     fail=1
-  else
-    delta_kind_after="$(delta_kind "$effective_reviewed" "$head")"
-    if [ "$delta_kind_after" = "source" ]; then
+  elif [ "$delta_kind_after" = "source" ]; then
+    if [ "$is_final_round_fix" -eq 1 ]; then
+      gates_file="$dir/gates.json"
+      for req_gate in check test; do
+        g_status="$(jq -r --arg g "$req_gate" '.[$g].status // empty' "$gates_file" 2>/dev/null || true)"
+        g_head="$(jq -r --arg g "$req_gate" '.[$g].head // empty' "$gates_file" 2>/dev/null || true)"
+        g_ok=0
+        if [ "$g_status" = "pass" ] && [ -n "$g_head" ]; then
+          if [ "$g_head" = "$head" ]; then
+            g_ok=1
+          elif git merge-base --is-ancestor "$g_head" "$head" 2>/dev/null; then
+            g_delta="$(delta_kind "$g_head" "$head")"
+            [ "$g_delta" = "docs-only" ] && g_ok=1
+          fi
+        fi
+        if [ "$g_ok" -ne 1 ]; then
+          echo "review-gate: final-round fixes at ${head:0:7} require passing $req_gate gate at ${head:0:7}" >&2
+          fail=1
+        fi
+      done
+    else
       code="$(source_delta_paths "$effective_reviewed" "$head")"
       printf 'review-gate: source changed after the reviewed head %s:\n%s\n' "$reviewed_short" "$code" >&2
       fail=1
@@ -259,11 +311,13 @@ if [ "$fail" -ne 0 ]; then
 fi
 
 if [ "$reviewed" = "$head" ]; then
-  echo "review-gate: round $round, ${#families[@]} families at $reviewed_short"
+  echo "review-gate: round $round/$max_rounds, ${#families[@]} families at $reviewed_short"
+elif [ "$is_final_round_fix" -eq 1 ]; then
+  echo "review-gate: round $round/$max_rounds, ${#families[@]} families at $reviewed_short (final-round fix verified by check+test at ${head:0:7})"
 elif [ "$effective_reviewed" != "$reviewed" ] && [ "$effective_reviewed" = "$head" ]; then
-  echo "review-gate: round $round, ${#families[@]} families at $reviewed_short (rebased to ${head:0:7})"
+  echo "review-gate: round $round/$max_rounds, ${#families[@]} families at $reviewed_short (rebased to ${head:0:7})"
 elif [ "$effective_reviewed" != "$reviewed" ]; then
-  echo "review-gate: round $round, ${#families[@]} families at $reviewed_short (rebased to ${effective_reviewed:0:7}; ${delta_kind_after} delta to ${head:0:7})"
+  echo "review-gate: round $round/$max_rounds, ${#families[@]} families at $reviewed_short (rebased to ${effective_reviewed:0:7}; ${delta_kind_after} delta to ${head:0:7})"
 else
-  echo "review-gate: round $round, ${#families[@]} families at $reviewed_short (${delta_kind_after} delta to ${head:0:7})"
+  echo "review-gate: round $round/$max_rounds, ${#families[@]} families at $reviewed_short (${delta_kind_after} delta to ${head:0:7})"
 fi

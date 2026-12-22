@@ -380,16 +380,28 @@ repo="$(new_repo house)"
 assert_eq "housekeeping exits 0 and writes a report" "$code" 0
 assert_contains "housekeeping report inventories suppressions" "$(cat "$repo/.agent/housekeeping.md")" "src/b.ts"
 
-# ---------- review-round ----------
+# ---------- review-round & complexity budget ----------
 repo="$(new_repo rr)"
+mkdir -p "$repo/.agent/12/reports"
+printf 'plan\n' > "$repo/.agent/12/plan.md"
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 12 plan pass --artifact .agent/12/plan.md >/dev/null 2>&1); code=$?
+assert_eq "gate.sh plan pass requires --complexity" "$code" 1
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 12 plan pass --artifact .agent/12/plan.md --complexity complex >/dev/null 2>&1); code=$?
+assert_eq "gate.sh plan pass records complexity" "$code" 0
+assert_eq "run.json records complexity" "$(jq -r '.complexity' "$repo/.agent/12/run.json")" "complex"
+assert_eq "run.json records roundBudget 3 for complex" "$(jq -r '.roundBudget' "$repo/.agent/12/run.json")" "3"
+out="$(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 12 plan pass --artifact .agent/12/plan.md --complexity simple 2>&1 || true)"
+assert_contains "gate.sh refuses mutating complexity once stamped" "$out" "complexity is immutable"
+
 h1="$(git -C "$repo" rev-parse HEAD)"
 (cd "$repo" && bash .agents/pipeline/scripts/review-round.sh start 12 "$h1" >/dev/null 2>&1); code=$?
 assert_eq "review-round opens round 1" "$code" 0
 assert_eq "review-round records the issue as a string" "$(jq -r '.issue | type' "$repo/.agent/12/reviews.json")" "string"
 assert_eq "review-round round 1 is open" "$(jq -r '.rounds[0].status' "$repo/.agent/12/reviews.json")" "open"
+assert_eq "review-round round 1 is full" "$(jq -r '.rounds[0].kind' "$repo/.agent/12/reviews.json")" "full"
 (cd "$repo" && bash .agents/pipeline/scripts/review-round.sh start 12 "$h1" >/dev/null 2>&1); code=$?
 assert_eq "review-round refuses a duplicate dispatch at the same head" "$code" 1
-assert_contains "review-round status lists the round" "$(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh status 12)" "round 1"
+assert_contains "review-round status lists the round and budget" "$(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh status 12)" "round 1/3"
 (cd "$repo" && bash .agents/pipeline/scripts/review-round.sh close 12 "$h1" pass >/dev/null 2>&1); code=$?
 assert_eq "review-round closes round 1 pass" "$code" 0
 
@@ -401,15 +413,51 @@ assert_contains "review-round refuses a round for a docs-only delta" "$out" "no 
 h3="$(git -C "$repo" rev-parse HEAD)"
 (cd "$repo" && bash .agents/pipeline/scripts/review-round.sh start 12 "$h3" >/dev/null 2>&1); code=$?
 assert_eq "review-round opens round 2 after a source delta" "$code" 0
-assert_eq "review-round round 2 is open" "$(jq -r '.rounds[1].status' "$repo/.agent/12/reviews.json")" "open"
+assert_eq "review-round round 2 is automatic fix-verify" "$(jq -r '.rounds[1].kind' "$repo/.agent/12/reviews.json")" "fix-verify"
 (cd "$repo" && bash .agents/pipeline/scripts/review-round.sh close 12 "$h3" fail --blocking glm:B1=src/b.ts >/dev/null 2>&1); code=$?
 assert_eq "review-round closes round 2 fail with a blocking finding" "$code" 0
 (cd "$repo" && printf 'export const c = 3\n' > src/c.ts && git add -A && git commit -qm fix)
 h4="$(git -C "$repo" rev-parse HEAD)"
-out="$(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh start 12 "$h4" 2>&1 || true)"
-assert_contains "review-round requires --fix-verify for round 3" "$out" "verifies round 2"
-(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh start 12 "$h4" --fix-verify >/dev/null 2>&1); code=$?
-assert_eq "review-round opens round 3 with --fix-verify" "$code" 0
+(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh start 12 "$h4" >/dev/null 2>&1); code=$?
+assert_eq "review-round opens round 3 automatically as fix-verify" "$code" 0
+assert_eq "review-round round 3 is fix-verify" "$(jq -r '.rounds[2].kind' "$repo/.agent/12/reviews.json")" "fix-verify"
+(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh close 12 "$h4" fail >/dev/null 2>&1)
+(cd "$repo" && printf 'export const d = 4\n' > src/d.ts && git add -A && git commit -qm fix2)
+h5="$(git -C "$repo" rev-parse HEAD)"
+out="$(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh start 12 "$h5" 2>&1 || true)"
+assert_contains "review-round refuses round 4 when complex budget (3) is exhausted" "$out" "round budget (3) exhausted"
+
+# simple complexity (1 round): audit wave cap + final-round fix verified by check+test
+repo="$(new_repo rr-simple)"
+mkdir -p "$repo/.agent/15/reports"
+printf 'plan\n' > "$repo/.agent/15/plan.md"
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 15 plan pass --artifact .agent/15/plan.md --complexity simple >/dev/null 2>&1)
+hs1="$(git -C "$repo" rev-parse HEAD)"
+printf 'ok\n' > "$repo/.agent/15/reports/security.md"
+printf 'fail\n' > "$repo/.agent/15/reports/ux.md"
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 15 security pass --artifact .agent/15/reports/security.md >/dev/null 2>&1); code=$?
+assert_eq "gate.sh allows audit wave 1 (security)" "$code" 0
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 15 ux fail --artifact .agent/15/reports/ux.md >/dev/null 2>&1); code=$?
+assert_eq "gate.sh allows second audit on same wave 1 HEAD (ux)" "$code" 0
+(cd "$repo" && bash .agents/pipeline/scripts/review-round.sh start 15 "$hs1" >/dev/null 2>&1)
+for fam in glm haiku qwen; do
+  printf '**Reviewer:** %s  **Status:** fail\n**Round:** 1\n**Head:** %s\n\n| # | Axis | Severity | Origin | File:line | Why | Repro | Fix |\n|---|------|----------|--------|-----------|-----|-------|-----|\n| B1 | spec | blocking | regression | src/a.ts:1 | bug | `cmd` | fix |\n' "$fam" "$hs1" > "$repo/.agent/15/reports/review-$fam.md"
+done
+printf '**Round:** 1\n**Head:** %s\n**Verdict:** fix\n\n## Action list (FIX)\n| # | Item |\n|---|------|\n| 1 | fix bug |\n' "$hs1" > "$repo/.agent/15/reports/review-triage.md"
+printf 'Round 1 at %s\n' "${hs1:0:7}" > "$repo/.agent/15/reports/review.md"
+(cd "$repo" && printf 'export const fixed = 1\n' > src/a.ts && git add -A && git commit -qm final-fix)
+hs2="$(git -C "$repo" rev-parse HEAD)"
+out="$(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 15 ux pass --artifact .agent/15/reports/ux.md 2>&1 || true)"
+assert_contains "gate.sh blocks audit wave 2 when simple budget (1) is exhausted" "$out" "audit round budget (1) exhausted"
+out="$(cd "$repo" && bash .agents/pipeline/scripts/verify-reviews.sh 15 "$hs2" 2>&1 || true)"
+assert_contains "verify-reviews requires passing check+test for final-round fix" "$out" "require passing check gate"
+printf 'ok\n' > "$repo/.agent/15/reports/check.md"
+printf 'ok\n' > "$repo/.agent/15/reports/test.md"
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 15 check pass --artifact .agent/15/reports/check.md >/dev/null 2>&1)
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 15 test pass --artifact .agent/15/reports/test.md >/dev/null 2>&1)
+(cd "$repo" && bash .agents/pipeline/scripts/gate.sh 15 review pass --artifact .agent/15/reports/review.md >/dev/null 2>&1); code=$?
+assert_eq "gate.sh review pass accepts final-round fix once check+test pass" "$code" 0
+assert_eq "reviews.json records fixedHead on final-round fix" "$(jq -r '.rounds[0].fixedHead' "$repo/.agent/15/reviews.json")" "$hs2"
 
 repo="$(new_repo rr-string)"
 hs="$(git -C "$repo" rev-parse HEAD)"

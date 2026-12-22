@@ -62,10 +62,30 @@ List what later deep stages cover:
 Also list inputs and conditions the spec is **silent** on that a reasonable user
 expects to work — one line each, pinned to the slice whose test owns it.
 
+## Complexity
+
+Classify the ticket deterministically (**highest factor wins**) and record the
+level and rationale under `## Complexity` in `plan.md`:
+
+- **`simple` (1 round):** 1–2 slices, small local diff (≤ 3 files / ~≤ 150 LOC),
+  single layer, no high-risk factors.
+- **`medium` (2 rounds):** 2–4 slices or ~150–400 LOC, multi-file or 2-layer
+  change (e.g. API + UI), no critical risk factors.
+- **`complex` (3 rounds):** ≥ 4 slices or > 400 LOC, **or** any high-risk factor
+  (DB/schema migration, authz/security/tenancy, concurrency/transactions, or
+  architectural/API contract changes).
+
+Complexity controls only the audit+review round budget (`.gates.complexityRounds`);
+it never disables audits. Once stamped by `gate.sh`, it is immutable.
+
 Write `.agent/<issue>/plan.md`:
 
 ```markdown
 **Status:** pass | blocked
+
+## Complexity
+- Level: simple | medium | complex
+- Rationale: <slices, layers, risk factors>
 
 ## Slices
 1. <behaviour>
@@ -103,8 +123,11 @@ None.
 
 ## Gate
 
-`pass` when every AC has a test and there are no blocking product questions.
+`pass` when every AC has a test, complexity is classified, and there are no
+blocking product questions.
 
 ```sh
-bash .agents/pipeline/scripts/gate.sh <issue> plan pass --artifact .agent/<issue>/plan.md
+bash .agents/pipeline/scripts/gate.sh <issue> plan pass \
+  --artifact .agent/<issue>/plan.md \
+  --complexity <simple|medium|complex>
 ```

@@ -154,25 +154,60 @@ elif [ "$want_head" != "$head" ]; then
   fail=1
 fi
 
+# Check complexity round budget and final-round batch-fix state.
+max_rounds="$(sdlc_round_budget "$issue")"
+reviews_ledger="$dir/reviews.json"
+audit_rounds_file="$dir/audit-rounds.json"
+final_fix_active=0
+final_round_head=""
+round_heads_json='[]'
+if [ -f "$reviews_ledger" ]; then
+  round_heads_json="$(jq -c '[.rounds[]? | .head // empty]' "$reviews_ledger" 2>/dev/null || echo '[]')"
+  last_round_num="$(jq -r '[.rounds[]] | last | .round // 0' "$reviews_ledger" 2>/dev/null || echo 0)"
+  final_round_head="$(jq -r '[.rounds[]] | last | .head // empty' "$reviews_ledger" 2>/dev/null || true)"
+  last_fixed_head="$(jq -r '[.rounds[]] | last | .fixedHead // empty' "$reviews_ledger" 2>/dev/null || true)"
+  if [ "$last_round_num" -eq "$max_rounds" ] && [ -n "$last_fixed_head" ]; then
+    if [ "$last_fixed_head" = "$head" ]; then
+      final_fix_active=1
+    elif git merge-base --is-ancestor "$last_fixed_head" "$head" 2>/dev/null; then
+      ff_delta="$(delta_kind "$last_fixed_head" "$head")"
+      case "$ff_delta" in
+        docs-only | test-only | none) final_fix_active=1 ;;
+      esac
+    fi
+  fi
+fi
+if [ -f "$audit_rounds_file" ]; then
+  audit_waves="$(jq -r '(.waves // []) | length' "$audit_rounds_file" 2>/dev/null || echo 0)"
+  if [ "$audit_waves" -gt "$max_rounds" ]; then
+    echo "handoff: audit waves ($audit_waves) exceed complexity round budget ($max_rounds)" >&2
+    fail=1
+  fi
+fi
+
 # Every mandatory gate is pass; the optional stages are pass or a reasoned
 # skip. A skipped mandatory gate (an edited ledger) is not a certification.
+# When final-round batch fixes were applied at HEAD (check+test green), an
+# audit gate that recorded fail at the final round's head is satisfied.
 mandatory_gates="$(jq -cn --argjson c "$audit_mandatory" '["intake","plan","implement","check","test","review","pr"] + $c')"
 optional_gates="$(jq -cn --argjson c "$audit_optional" '["preview","smoke"] + $c')"
-not_passed="$(jq -r --argjson m "$mandatory_gates" '
+not_passed="$(jq -r --argjson m "$mandatory_gates" --argjson audits "$audit_all" --argjson ff "$final_fix_active" --arg fhead "$final_round_head" '
   to_entries[]
   | select(.key as $k | $m | index($k))
   | select(.value.status != "pass")
+  | select(($ff == 1 and (.key as $k | $audits | index($k)) and .value.status == "fail" and .value.head == $fhead) | not)
   | "\(.key): \(.value.status)"
 ' "$gates")"
 if [ -n "$not_passed" ]; then
   printf 'handoff: mandatory gate not passed:\n%s\n' "$not_passed" >&2
   fail=1
 fi
-optional_bad="$(jq -r --argjson o "$optional_gates" '
+optional_bad="$(jq -r --argjson o "$optional_gates" --argjson audits "$audit_all" --argjson ff "$final_fix_active" --arg fhead "$final_round_head" '
   to_entries[]
   | select(.key as $k | $o | index($k))
   | select(.value.status != "pass")
   | select(.value.status != "skip" or ((.value.reason // "") == ""))
+  | select(($ff == 1 and (.key as $k | $audits | index($k)) and .value.status == "fail" and .value.head == $fhead) | not)
   | "\(.key): \(.value.status)"
 ' "$gates")"
 if [ -n "$optional_bad" ]; then
@@ -211,6 +246,12 @@ while IFS=$'\t' read -r key gate_head; do
   [ -n "$key" ] || continue
   gate_head="${gate_head:-$head}"
   [ "$gate_head" = "$head" ] && continue
+  # Audit gates stamped at a recorded verification round head carry forward
+  # when later rounds only re-run affected audits or after final-round fixes.
+  if jq -e --arg k "$key" --arg h "$gate_head" --argjson audits "$audit_all" --argjson rheads "$round_heads_json" \
+    '($audits | index($k) != null) and ($rheads | index($h) != null)' >/dev/null 2>&1 <<< 'null'; then
+    continue
+  fi
   if ! git merge-base --is-ancestor "$gate_head" "$head" 2>/dev/null; then
     stale+="$key: $gate_head (not an ancestor of ${head:0:7})"$'\n'
     continue

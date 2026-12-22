@@ -50,12 +50,9 @@ it, never drop it. Record every attempt, held ones included.
    fix (not just the single probe input).
 2. The fix addresses the whole invariant/branch class and adds regression cases
    to the permanent suite (`sdlc-test`), not just the probe.
-3. Re-run the family. **Cap: 2 re-audit attempts per family, 3 families total,
-   then `blocked`.** Persist the cumulative count in `reports/adversarial.md`
-   under `## Family attempts` (`<family>: <n>/2`) across fresh `stage-worker`
-   re-runs — read the prior report's count before incrementing; never reset to
-   `1/2` on a re-run. Once a family hits `2/2` and still breaks, stamp
-   `blocked` and escalate to the parent/human instead of looping.
+3. Re-audits follow the ticket's deterministic complexity round budget
+   (`run.json.roundBudget`, enforced per-wave by `gate.sh`). Never loop past the
+   budget.
 
 ## Floor
 

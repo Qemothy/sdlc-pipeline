@@ -44,9 +44,11 @@ blind retry.
 
 - **Test-only fixes** — never a reason to record `blocked`.
 - **Infrastructure** — one re-run per cause.
-- **Review rounds** — `.gates.reviewRounds` (default 5); `review-round.sh`
-  enforces fix-verify and convergent-extension rules. Past the budget the run
-  is blocked and a human decides.
+- **Audit + review rounds** — determined once at `sdlc-plan` from ticket
+  complexity via `.gates.complexityRounds` (`simple=1`, `medium=2`, `complex=3`;
+  fallback `.gates.reviewRounds`). Round 1 is `full`; rounds `2..N` are
+  automatic `fix-verify`. After round `N`, apply final-round fixes, pass
+  `check` + `test`, and proceed without opening round `N+1`.
 - **Three failed fixes** — stop the repeating agent. Record in `implement.md`
   the debug bundle (tight repro, what was ruled out, last good / first bad
   states, surviving hypothesis), then hand the ticket to a fresh session on the

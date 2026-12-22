@@ -62,8 +62,11 @@ one). Fields below are the reference; `sdlc doctor` rejects unknown keys.
   reasoned `skip` (for example docs-only, backend-only, no UI, or a profile/tier
   without previews). `ux` and `adversarial` are backward-compatible aliases that
   disable the matching default audit id when `false`; `e2e` and `coverage` toggle
-  the test/check paths; `reviewRounds` is the max review-round budget (default
-  5). Audits themselves are configured in `.audits`; no built-in audit is
+  the test/check paths; `complexityRounds` maps immutable plan complexity
+  (`simple`, `medium`, `complex`) to the deterministic audit+review round budget
+  (default `{ "simple": 1, "medium": 2, "complex": 3 }`); `reviewRounds` is a
+  fallback budget when a run has no `complexity` recorded. Audits themselves are
+  configured in `.audits`; no built-in audit is
   mandatory by default (an audit can opt in with `mandatory: true`).
 - `governance.ruleEdits` — `forbid` (default: the floor scan fails any edit to
   protected files or agent-protected paths) or `flag-for-human` (the floor

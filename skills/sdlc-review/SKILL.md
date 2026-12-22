@@ -6,12 +6,13 @@ disable-model-invocation: true
 
 # Review
 
-Deep stage, after `check`, `test` and every configured audit in `.audits` are green.
-Every configured reviewer family (`.models.reviewerList`; at least
+Deep stage, run on the same frozen `HEAD` right after `Parallel Audit` in
+verification round `k` (`1..N`, where `N` comes from `run.json.complexity` via
+`.gates.complexityRounds`: `simple=1`, `medium=2`, `complex=3`). Every
+configured reviewer family (`.models.reviewerList`; at least
 `.models.minReviewers`, default 2) reads the same frozen diff cold, each in its
 own session. `agents/reviewer.md` owns the report template, severities,
-independence and read-only rules; `review-round.sh` owns round modes and budget
-(run it with no arguments for usage).
+independence and read-only rules; `review-round.sh` owns round modes and budget.
 
 ## Open the round
 
@@ -22,17 +23,16 @@ family report exists. Then:
 HEAD=$(git rev-parse HEAD)
 bash .agents/pipeline/scripts/review-round.sh start <issue> "$HEAD"
 bash .agents/pipeline/scripts/review-package.sh <issue> "$HEAD"
-jq '.rounds[-1] | {round, base, head}' .agent/<issue>/reviews.json
+jq '.rounds[-1] | {round, kind, base, head}' .agent/<issue>/reviews.json
 ```
 
-The package diffs against the predecessor's head for a stacked ticket, else the
-merge-base with the default branch. On a Round 3 `--fix-verify` or Rounds 4+
-`--extend` round, `review-package.sh` scopes `review-package.md` and
-`review.diff` to `Mode: fix-verify` — the delta since the prior reviewed head
-plus the prior round's blocking findings (pass `--full` only when a full
-re-audit is explicitly required). Set `run.json.head` to `$HEAD`. Round 3
-`--fix-verify`; later rounds `--extend --reason … --resolves
-<family:id>=<commit>`; close a fail with `--blocking <family:id>=<paths>`.
+Round 1 is automatically `Mode: full` (diff against predecessor head or
+merge-base with the default branch). Rounds `2..N` are automatically
+`Mode: fix-verify` — `review-package.sh` scopes `review-package.md` and
+`review.diff` to the fix delta since the prior reviewed head plus the prior
+round's blocking findings (pass `--full` only when a full re-audit is explicitly
+required). Set `run.json.head` to `$HEAD`. Close a failed round (`k < N`) with
+`review-round.sh close <issue> "$HEAD" fail --blocking <family:id>=<paths>`.
 
 ## Dispatch
 
@@ -92,13 +92,19 @@ reviewer reports except to inspect a disputed item) and write
 2. Copy the arbiter's `## Action list (FIX)`, `## Downgraded`, `## Rejected`,
    and `## Signal-to-noise by family` tables into `review.md`.
 3. Record recurring false positives from `## Rejected` with `scripts/gotchas.sh`.
-4. Fix **only** items in `## Action list (FIX)`. Never edit source code or open
-   a new review round for `DOWNGRADE` or `REJECT` items. Intent disagreements
-   (including when a reviewer marked `fail` only on rejected items) go to
+4. Fix **only** items in `## Action list (FIX)` (combined with any blocking
+   audit findings from this round). Never edit source code or open a new round
+   for `DOWNGRADE` or `REJECT` items. Intent disagreements (including when a
+   reviewer marked `fail` only on rejected items) go to
    `## Review disagreements` with the arbiter's evidence.
-5. A source fix moves the head: close the round `fail` with `--blocking` for
-   the confirmed `FIX` items, then open the next round at the new head for all
-   configured families.
+5. After applying the combined fixes, commit and run `sdlc-check` and
+   `sdlc-test` to green:
+   - If `round < N`: close the prior round `fail` with `--blocking` for the
+     confirmed `FIX` items, then start round `round + 1` (re-running affected
+     audits + `fix-verify` review) at the new `HEAD`.
+   - If `round == N` (budget exhausted): do **not** open another round. Stamp
+     `gate.sh <issue> review pass --artifact .agent/<issue>/reports/review.md`
+     at the new green `HEAD` and proceed to delivery.
 
 ## Gate
 
@@ -109,10 +115,9 @@ bash .agents/pipeline/scripts/gate.sh <issue> review pass \
 
 `gate.sh` runs `verify-reviews.sh` and closes the round. Reviewers are advisory
 signal and cannot veto on rejected noise: `verify-reviews.sh` requires at least
-`.models.minReviewers` valid configured-family reports for the round and head
-(all configured families are dispatched; missing families are reported), and
-accepts `pass` when `reports/review-triage.md` certifies the same round and head
-with `**Verdict:** pass` and an empty `## Action list (FIX)` (logging any
-overridden reviewer `fail` so it stays visible in `## Review disagreements`).
+`.models.minReviewers` valid configured-family reports for the round and head,
+and accepts `pass` when `reports/review-triage.md` certifies the round and head
+with `**Verdict:** pass` and an empty `## Action list (FIX)` — or on the final
+round (`round == N`) after final-round fixes pass `check` and `test` at `HEAD`.
 Without a triage report, every submitted family report must say
-`**Status:** pass`. Only a non-source delta may follow the reviewed head.
+`**Status:** pass`.

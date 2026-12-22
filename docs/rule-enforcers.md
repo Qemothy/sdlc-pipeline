@@ -21,6 +21,7 @@ enforcer path does not exist, or is not referenced by a test in `tests/`, fails.
 | Gates are stamped with real clock, head and artifacts | `scripts/gate.sh` | never typed by hand |
 | Handoff re-verifies gates, deltas, scans and screenshots | `scripts/verify-handoff.sh` | no override |
 | Every blocking review finding has a repro; at least `minReviewers` configured reviewer families name the head | `scripts/verify-reviews.sh` | blocking row without Repro fails; all configured families are dispatched, missing families are reported |
+| Audit and review rounds are bounded deterministically by immutable plan complexity (`simple=1`, `medium=2`, `complex=3`) | `scripts/review-round.sh` | `gate.sh plan pass --complexity` stamps immutable `run.json.complexity`; `gate.sh` caps audit waves and `review-round.sh` caps review rounds |
 | Every AC in the ticket appears in the test report | `scripts/ac-trace.sh` | reads the ticket via the adapter |
 | Skill frontmatter, size, gate call, script/contract references exist | `scripts/lint-skills.sh` | pipeline repo CI |
 | Pipeline docs/scripts references resolve; no consumer leaks | `scripts/doc-check.sh` | pipeline repo CI |
